@@ -1,0 +1,3098 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>VTT RPG - Orchestrator Supreme</title>
+    <style>
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; font-family: sans-serif; touch-action: none; color: white; }
+
+        #viewport {
+            width: 100vw; height: 100vh; position: relative; overflow: hidden;
+            background: #111; touch-action: none;
+        }
+
+        #world {
+            position: absolute; transform-origin: 0 0; pointer-events: none;
+            will-change: transform; image-rendering: auto;
+        }
+
+        #fog-overlay {
+            position: fixed; inset: 0; z-index: 200; pointer-events: none;
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            display: none;
+        }
+
+        #ui-left, #ui-right {
+            position: fixed; top: 10px; z-index: 1000;
+            display: flex; flex-direction: column; gap: 8px;
+        }
+        #ui-left { left: 10px; }
+        #ui-right { right: 10px; align-items: flex-end; }
+
+        .panel {
+            background: rgba(18, 18, 18, 0.95); padding: 12px; border-radius: 12px;
+            border: 1px solid #444; display: none; margin-top: 8px; width: 220px;
+            max-height: calc(65vh - env(safe-area-inset-bottom, 0px)); overflow-y: auto;
+            padding-bottom: calc(16px + env(safe-area-inset-bottom, 60px));
+        }
+        /* Garante que modais e painéis não fiquem cobertos pela barra do navegador */
+        .modal > div {
+            padding-bottom: calc(16px + env(safe-area-inset-bottom, 60px)) !important;
+            max-height: calc(88vh - env(safe-area-inset-bottom, 0px)) !important;
+        }
+
+        .token-container {
+            position: absolute; display: flex; flex-direction: column; align-items: center;
+            z-index: 100; pointer-events: auto; transform: translate(-50%, -50%);
+            will-change: transform;
+        }
+
+        .token-img {
+            cursor: move; border-radius: 50%; object-fit: contain;
+            filter: drop-shadow(0 2px 4px rgba(0,0,0,0.5));
+            backface-visibility: hidden; image-rendering: auto;
+        }
+
+        .map-layer {
+            position: absolute; z-index: 1; pointer-events: auto;
+            backface-visibility: hidden; image-rendering: auto;
+        }
+
+        /* Ícones de habilidade — acima de TUDO */
+        .skill-instance {
+            position: absolute; z-index: 800; pointer-events: auto;
+            transform: translate(-50%, -50%);
+            display: flex; flex-direction: column; align-items: center;
+            cursor: grab; user-select: none;
+        }
+        .skill-instance:active { cursor: grabbing; }
+        .skill-instance img {
+            border-radius: 50%; object-fit: contain;
+            filter: drop-shadow(0 0 4px rgba(0,0,0,0.6));
+            border: none;
+            pointer-events: none;
+        }
+        .skill-instance .skill-label {
+            display: none;
+        }
+        .skill-instance .skill-del {
+            position: absolute; top: -4px; right: -4px;
+            width: 14px; height: 14px; border-radius: 50%;
+            background: #dc3545; color: white; font-size: 9px;
+            border: none; cursor: pointer; display: flex;
+            align-items: center; justify-content: center;
+            font-weight: bold; line-height: 1; z-index: 801;
+            padding: 0;
+        }
+
+        /* Portais */
+        .portal-instance {
+            position: absolute; z-index: 750; pointer-events: auto;
+            transform: translate(-50%, -50%);
+            display: flex; flex-direction: column; align-items: center;
+            cursor: grab; user-select: none;
+        }
+        .portal-instance:active { cursor: grabbing; }
+        .portal-inner {
+            border-radius: 50%; position: relative;
+            display: flex; align-items: center; justify-content: center;
+        }
+        .portal-del {
+            position: absolute; top: -4px; right: -4px;
+            width: 14px; height: 14px; border-radius: 50%;
+            background: #dc3545; color: white; font-size: 9px;
+            border: none; cursor: pointer; display: flex;
+            align-items: center; justify-content: center;
+            font-weight: bold; line-height: 1; z-index: 751;
+            padding: 0;
+        }
+        /* UI específica de portal selecionado */
+        #portal-bar {
+            display: none; position: fixed; bottom: 20px; left: 50%;
+            transform: translateX(-50%); background: #111; padding: 5px 10px;
+            border-radius: 50px; z-index: 1500; gap: 6px; border: 1px solid #cc44ff;
+            align-items: center;
+        }
+        #portal-bar button {
+            padding: 5px 10px !important; font-size: 12px !important;
+            border-radius: 6px; background: #330055; border: 1px solid #cc44ff;
+            color: #dd99ff; font-weight: bold;
+        }
+
+        .menu-dot {
+            width: 40px; height: 40px; border-radius: 50%;
+            padding: 0; display: flex; align-items: center;
+            justify-content: center; font-size: 18px;
+            background: rgba(40, 40, 40, 0.9); border: 1px solid #555;
+        }
+
+        .map-add-btn {
+            display: inline-block; background: #333; padding: 10px;
+            border-radius: 8px; border: 1px solid #00ff00;
+            cursor: pointer; margin-bottom: 4px; font-weight: bold; text-align: center;
+        }
+
+        #tool-bar {
+            display: none; position: fixed; bottom: 20px; left: 50%;
+            transform: translateX(-50%); background: #111; padding: 5px 8px;
+            border-radius: 50px; z-index: 1500; gap: 3px; border: 1px solid #00ff00;
+            flex-wrap: nowrap; align-items: center;
+        }
+        #tool-bar button {
+            padding: 4px 6px !important; font-size: 13px !important;
+            border-radius: 6px; min-width: 28px;
+        }
+        #tool-bar-2 {
+            display: none; position: fixed; bottom: 62px; left: 50%;
+            transform: translateX(-50%); background: #111; padding: 4px 10px;
+            border-radius: 50px; z-index: 1500; gap: 4px; border: 1px solid #ffaa00;
+            align-items: center;
+        }
+        #tool-bar-2 button {
+            padding: 4px 10px !important; font-size: 12px !important;
+            border-radius: 6px; background: #5a3000; border: 1px solid #ffaa00;
+            color: #ffdd88; font-weight: bold;
+        }
+        /* ---- Sistema de Desenho ---- */
+        .draw-wrap {
+            overflow: hidden; border: 1px solid #333; margin-bottom: 4px;
+            background: #1a1a2e; border-radius: 6px; cursor: crosshair;
+            touch-action: none;
+        }
+        .draw-wrap canvas { display: block; touch-action: none; user-select: none; -webkit-user-select: none; width: 100% !important; height: auto !important; }
+        .draw-tools {
+            display: flex; flex-wrap: wrap; gap: 4px; align-items: center;
+            margin-bottom: 4px; justify-content: center;
+        }
+        .draw-tools button {
+            padding: 3px 7px !important; font-size: 12px !important;
+            min-width: auto !important;
+        }
+        .draw-tools input[type=range] { width: 72px; cursor: pointer; accent-color: #9900ff; }
+        .draw-tools input[type=color] { padding: 1px; height: 26px; width: 32px; border-radius: 4px; }
+        .palette-row {
+            display: flex; flex-wrap: wrap; gap: 3px;
+            align-items: center; margin-bottom: 4px; min-height: 22px;
+        }
+        .color-swatch {
+            width: 20px; height: 20px; border-radius: 50%;
+            border: 2px solid #555; cursor: pointer; position: relative;
+            flex-shrink: 0; box-sizing: border-box;
+        }
+        .color-swatch:hover { border-color: #fff; }
+        .swatch-del {
+            position: absolute; top: -5px; right: -5px; background: #c00;
+            color: #fff; border-radius: 50%; width: 12px; height: 12px;
+            font-size: 9px; line-height: 12px; text-align: center;
+            cursor: pointer; display: none; font-weight: bold;
+        }
+        .color-swatch:hover .swatch-del { display: block; }
+        .tool-active { outline: 2px solid #fff !important; }
+
+        button, label {
+            background: #333; color: white; border: none; padding: 8px 12px;
+            border-radius: 6px; font-weight: bold; cursor: pointer;
+        }
+        .btn-green { background: #28a745; }
+        .btn-red   { background: #dc3545; }
+
+        .modal {
+            display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.9);
+            z-index: 2000; flex-direction: column; align-items: center;
+            justify-content: center; gap: 8px;
+        }
+
+        canvas#canvas {
+            background-color: #222; border-radius: 50%;
+            border: 2px solid #555; touch-action: none;
+        }
+
+        canvas#skill-canvas {
+            background-color: #222; border-radius: 50%;
+            border: 2px solid #9900ff; touch-action: none;
+        }
+
+        .counter-row {
+            display: flex; align-items: center; justify-content: space-between;
+            gap: 4px; background: #1e1e1e; margin-bottom: 4px; padding: 4px 6px;
+            border-radius: 6px; border-left: 3px solid #00ff00; font-size: 11px;
+        }
+        .counter-row.visao-row { border-left-color: #00d9ff; }
+        .counter-name {
+            flex: 1; font-weight: bold; white-space: nowrap;
+            overflow: hidden; text-overflow: ellipsis; max-width: 60px;
+            font-size: 11px;
+        }
+        .counter-val { font-size: 13px; font-weight: bold; min-width: 52px; text-align: center; }
+        .c-btn {
+            background: #333; color: white; border: none; border-radius: 4px;
+            padding: 2px 5px; font-size: 11px; cursor: pointer; font-weight: bold;
+        }
+        .c-btn:hover { background: #555; }
+        .c-max { font-size: 10px; color: #888; display: flex; align-items: center; gap: 2px; }
+        .eye-btn { background: none; border: none; cursor: pointer; padding: 0 2px; font-size: 12px; }
+        .del-btn { background: none; border: none; cursor: pointer; padding: 0 2px; font-size: 12px; color: #dc3545; }
+
+        .selected .token-img  { outline: 3px solid #00ff00 !important; outline-offset: 2px; }
+        .in-group  .token-img { outline: 2px solid #00d9ff;            outline-offset: 2px; }
+
+        .char-item, .map-layer-item {
+            display: flex; flex-direction: column; gap: 6px; padding: 8px;
+            border-bottom: 1px solid #333; background: rgba(30,30,30,0.5);
+            margin-bottom: 3px; border-radius: 7px;
+        }
+        .char-item.near { background: rgba(0,255,0,0.08); border-left: 3px solid #0f0; }
+
+        .item-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+        .item-name {
+            font-size: 12px; font-weight: bold; color: #eee;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-grow: 1;
+        }
+        .item-controls { display: flex; gap: 3px; flex-shrink: 0; }
+        .item-controls button { padding: 4px 7px !important; font-size: 11px !important; min-width: 28px; }
+
+        .btn-secure { background: #444; border-radius: 4px; padding: 2px 5px; cursor: pointer; border: 1px solid #666; }
+        .btn-secure.active { background: #00ff00 !important; color: #000 !important; }
+
+        #private-curtain {
+            position: fixed; inset: 0; background: rgba(255,255,255,0.05);
+            backdrop-filter: blur(25px); -webkit-backdrop-filter: blur(25px);
+            z-index: 500; display: none; pointer-events: none;
+        }
+
+        .hide-name .token-label { display: none !important; }
+
+        .reset-container { display: flex; gap: 5px; }
+        .btn-reset-small {
+            width: 35px !important; height: 35px !important; border-radius: 50% !important;
+            padding: 0 !important; display: flex; align-items: center;
+            justify-content: center; font-size: 16px; border: 1px solid #444;
+        }
+
+        .token-label-box {
+            text-align: center; margin-bottom: 2px; pointer-events: none;
+            text-shadow: 0 1px 3px #000, 0 0 6px #000;
+        }
+        .token-label  { font-size: 12px; font-weight: bold; color: white; white-space: nowrap; }
+        .token-counter-display { font-size: 10px; color: #00ff00; white-space: nowrap; }
+
+        /* Indicador de save */
+        #save-indicator {
+            position: fixed; bottom: 10px; right: 10px; z-index: 9999;
+            width: 10px; height: 10px; border-radius: 50%;
+            background: #555; transition: background 0.3s;
+            pointer-events: none;
+        }
+        #save-indicator.dirty  { background: #f0a500; }
+        #save-indicator.saved  { background: #00ff00; }
+        #save-indicator.error  { background: #dc3545; }
+
+        /* Modal de habilidades */
+        .skill-item-row {
+            display: flex; align-items: center; gap: 6px;
+            background: #1a1a1a; padding: 6px 8px; border-radius: 8px;
+            margin-bottom: 5px; border: 1px solid #4a1a6a;
+        }
+        .skill-item-row img {
+            border-radius: 50%; object-fit: contain; border: 1px solid #9900ff; flex-shrink: 0;
+        }
+        .skill-item-row .skill-info {
+            flex: 1; overflow: hidden;
+        }
+        .skill-item-row .skill-info .sname {
+            font-size: 12px; font-weight: bold; color: #cc88ff;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .skill-item-row .skill-info .ssize {
+            font-size: 10px; color: #888;
+        }
+        .use-skill-btn {
+            background: #6600aa; color: white; border: none; border-radius: 5px;
+            padding: 4px 8px; font-size: 12px; cursor: pointer; font-weight: bold;
+            flex-shrink: 0;
+        }
+        .use-skill-btn:hover { background: #8800cc; }
+
+        /* Limbo */
+        .limbo-choice {
+            display: none; flex-direction: row; gap: 6px; margin-top: 6px;
+        }
+        .limbo-choice button {
+            flex: 1; padding: 7px 4px; font-size: 12px;
+            border-radius: 6px; font-weight: bold;
+        }
+        .limbo-item-row {
+            display: flex; align-items: center; gap: 4px;
+            background: #1e1e1e; margin-bottom: 4px; padding: 5px 7px;
+            border-radius: 6px; border-left: 3px solid #cc8800; font-size: 11px;
+        }
+        .limbo-item-row .lname {
+            flex: 1; white-space: normal; word-break: break-word; font-weight: bold;
+        }
+        .inv-select-row {
+            display: flex; align-items: center; gap: 6px;
+            background: #1e1e1e; margin-bottom: 4px; padding: 5px 7px;
+            border-radius: 6px; border-left: 3px solid #00ff00; font-size: 11px;
+            cursor: pointer;
+        }
+        .inv-select-row.chosen { background: #0a2e0a; border-left-color: #00ff00; }
+        .inv-select-row input[type=checkbox] { width:16px; height:16px; cursor:pointer; accent-color:#00ff00; }
+
+        /* Lista de Itens Global */
+        .item-list-row {
+            display: flex; align-items: center; gap: 4px;
+            background: #1e1e1e; margin-bottom: 4px; padding: 5px 7px;
+            border-radius: 6px; border-left: 3px solid #ff8c00; font-size: 11px;
+        }
+        .item-list-row.near { background: rgba(255,140,0,0.08); border-left-color: #ffcc00; }
+        .item-list-row .iname {
+            flex: 1; white-space: normal; word-break: break-word; font-weight: bold; color: #eee;
+        }
+        .item-list-row .iowner {
+            font-size: 10px; color: #aaa; white-space: nowrap;
+        }
+        .item-list-row .iqty {
+            font-weight: bold; color: #ff8c00; min-width: 22px; text-align: center; font-size: 12px;
+        }
+        .item-list-section-header {
+            font-size: 10px; color: #888; margin: 8px 0 4px; padding-left: 4px; font-weight: bold;
+            text-transform: uppercase; letter-spacing: 0.5px;
+        }
+        .item-edit-inline {
+            width: 100%; background: #222; color: white; border: 1px solid #ff8c00;
+            padding: 2px 4px; border-radius: 4px; font-size: 11px; font-family: inherit;
+        }
+
+        /* Botão de importação discreto */
+        #btn-import-ghost {
+            position: fixed; bottom: 8px; left: 8px; z-index: 9999;
+            width: 12px; height: 12px; border-radius: 50%;
+            background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1);
+            cursor: pointer; padding: 0; transition: background 0.2s, border-color 0.2s;
+        }
+        #btn-import-ghost:hover {
+            background: rgba(255,255,255,0.18); border-color: rgba(255,255,255,0.35);
+        }
+
+        /* Painel de importação */
+        #import-panel {
+            display: none; position: fixed; bottom: 28px; left: 8px; z-index: 9998;
+            background: rgba(18,18,18,0.97); border: 1px solid #444; border-radius: 10px;
+            padding: 12px; width: 240px; flex-direction: column; gap: 8px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.7);
+        }
+
+    </style>
+</head>
+<body>
+
+<div id="fog-overlay"></div>
+<canvas id="fog-canvas" style="display:none"></canvas>
+<div id="save-indicator" title="Status do save"></div>
+
+<!-- Botão fantasma de importação -->
+<button id="btn-import-ghost" onclick="toggleImportPanel()" title=""></button>
+
+<!-- Painel de importação -->
+<div id="import-panel">
+    <div style="font-size:12px; font-weight:bold; color:#aaa; text-align:center; margin-bottom:2px;">📥 Importar sessão</div>
+    <p style="font-size:10px; color:#666; margin:0; text-align:center;">Selecione um .json exportado da sessão anterior</p>
+    <label style="display:block; background:#333; border:1px dashed #555; border-radius:6px; padding:8px; text-align:center; cursor:pointer; font-size:12px; color:#ccc;">
+        Escolher arquivo .json
+        <input type="file" id="import-json-input" accept=".json,application/json" style="display:none">
+    </label>
+    <div id="import-status" style="font-size:10px; text-align:center; color:#666; min-height:14px;"></div>
+    <button onclick="toggleImportPanel()" style="background:#222; font-size:11px; padding:4px; border:1px solid #444; border-radius:5px; width:100%;">Fechar</button>
+</div>
+
+<div id="ui-left">
+    <label class="map-add-btn">
+        🗺️ NOVO MAPA <input type="file" id="mapInput" accept="image/*" multiple style="display:none">
+    </label>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px;">
+        <button onclick="openEditor()" style="padding:8px 4px; font-size:12px;">🎨 Char</button>
+        <button onclick="resetCamera()" style="background:#ff8c00; padding:8px 4px; font-size:16px;">🏠</button>
+        <button onclick="createPortal()" style="background:#330055; border:1px solid #cc44ff; padding:8px 4px; font-size:16px;" title="Criar Portal">🌀</button>
+        <button onclick="resetLogic()" style="background:#555; padding:8px 4px; font-size:16px;" id="btn-reset-logic">🔄</button>
+    </div>
+    <div style="display:flex; flex-direction:row; gap:4px; align-items:center;">
+        <button id="btn-private-mode" style="background:#444; width:26px; height:26px; border-radius:50%; padding:0; display:flex; align-items:center; justify-content:center; font-size:13px; border:1px solid #555;">🌫️</button>
+        <button id="btn-toggle-vision" onclick="toggleVision()" style="background:#444; width:26px; height:26px; border-radius:50%; padding:0; display:flex; align-items:center; justify-content:center; font-size:13px; border:1px solid #555;" title="Visão">👁️</button>
+        <button id="btn-wall-draw"  onclick="toggleWallDrawMode()"  style="background:#444; width:26px; height:26px; border-radius:50%; padding:0; display:flex; align-items:center; justify-content:center; font-size:13px; border:1px solid #555;" title="Desenhar parede de visão">🧱</button>
+        <button id="btn-wall-erase" onclick="toggleWallEraseMode()" style="background:#444; width:26px; height:26px; border-radius:50%; padding:0; display:flex; align-items:center; justify-content:center; font-size:13px; border:1px solid #555;" title="Apagar paredes">🧹</button>
+    </div>
+</div>
+
+<div id="ui-right">
+    <button class="menu-dot" onclick="togglePanel('char-list-panel')">👥</button>
+    <div id="char-list-panel" class="panel"></div>
+    <button class="menu-dot" onclick="togglePanel('item-list-panel')" style="margin-top:5px" title="Lista de Itens">🎒</button>
+    <div id="item-list-panel" class="panel"></div>
+    <button class="menu-dot" onclick="togglePanel('map-manager-panel')" style="margin-top:5px">🗺️</button>
+    <div id="map-manager-panel" class="panel"></div>
+</div>
+
+<div id="viewport">
+    <div id="world">
+        <svg id="wall-svg" style="position:absolute;top:0;left:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:3;"></svg>
+    </div>
+</div>
+<div id="private-curtain"></div>
+
+<div id="tool-bar-2">
+    <button onclick="applyToAll()">📋 Aplicar para todos</button>
+</div>
+<div id="portal-bar">
+    <span style="font-size:11px;color:#cc88ff;">🌀</span>
+    <button onclick="resizeSelectedPortal(0.8)">➖</button>
+    <button onclick="resizeSelectedPortal(1.25)">➕</button>
+    <button onclick="connectNearbyPortal()">🔗</button>
+    <button onclick="teleportThroughPortal()">↩️ Ir ao par</button>
+    <button id="portal-cam-toggle" onclick="togglePortalCamMode()" title="Câmera segue o ícone" style="background:#1a3a55; border:1px solid #44aaff; color:#88ccff;">📷+🎯</button>
+    <button id="portal-fix-btn" onclick="toggleFixPortal()" title="Fixar portal no mapa">📌</button>
+    <button onclick="deleteSelectedPortal()" style="background:#3a0a0a; border:1px solid #dc3545; color:#ff8888;" title="Excluir portal">🗑️</button>
+    <button onclick="deselectPortal()" style="background:#222;">✕</button>
+</div>
+<div id="tool-bar">
+    <button id="fix-btn" onclick="toggleFix()">📌</button>
+    <button onclick="openCounterModal()">📊</button>
+    <button onclick="openInventoryModal()">🎒</button>
+    <button onclick="openSkillsModal()" style="background:#4a0080;">⚡</button>
+    <button onclick="toggleGroup()">🔗</button>
+    <button onclick="openEditToken()">✏️</button>
+    <button onclick="resizeToken(0.8)">➖</button>
+    <button onclick="resizeToken(1.2)">➕</button>
+    <button class="btn-red" id="btn-delete-token" onclick="deleteTokenConfirm()">🗑️</button>
+    <button onclick="deselect()">✅</button>
+</div>
+
+<!-- Modal Atributos -->
+<div id="modal-counter" class="modal">
+    <div style="background:#1a1a1a; padding:16px; border-radius:14px; width:300px; max-height:80vh; overflow-y:auto;">
+        <h3 style="text-align:center; margin:0 0 10px">Atributos</h3>
+        <div id="counter-list"></div>
+        <hr style="border-color:#333; margin:8px 0">
+        <input type="text" id="newCName" placeholder="Nome (Ex: HP)"
+               style="width:100%; margin-bottom:4px; background:#222; color:white; border:1px solid #444; padding:5px; border-radius:4px;">
+        <input type="number" id="newCMax" placeholder="Valor inicial"
+               style="width:100%; margin-bottom:6px; background:#222; color:white; border:1px solid #444; padding:5px; border-radius:4px;">
+        <div style="display:flex; gap:4px;">
+            <button class="btn-green" style="flex:1" onclick="addCounter()">ADICIONAR</button>
+            <button onclick="openBulkAddAttrs()" title="Adicionar vários" style="padding:5px 8px; font-size:13px; background:#1a3a1a; border:1px solid #00ff00; border-radius:6px;">+×</button>
+        </div>
+        <button style="width:100%; margin-top:6px;" onclick="closeCounterModal()">VOLTAR</button>
+    </div>
+</div>
+
+<!-- Modal Inventário -->
+<div id="modal-inventory" class="modal">
+    <div style="background:#1a1a1a; padding:16px; border-radius:14px; width:310px; max-height:82vh; overflow-y:auto;">
+
+        <!-- Cabeçalho com botão limbo -->
+        <div style="display:flex; align-items:center; justify-content:center; gap:8px; margin-bottom:10px;">
+            <h3 style="margin:0">🎒 Inventário</h3>
+            <button id="btn-limbo" onclick="toggleLimboChoice()"
+                    title="Limbo (itens compartilhados)"
+                    style="padding:3px 8px; font-size:11px; background:#553300; border:1px solid #cc8800; border-radius:6px;">📦</button>
+        </div>
+
+        <!-- Escolha Limbo: Retirar / Colocar -->
+        <div id="limbo-choice" class="limbo-choice">
+            <button style="background:#553300; border:1px solid #cc8800;" onclick="openLimboRetirar()">📤 Retirar</button>
+            <button style="background:#1a3300; border:1px solid #88cc00;" onclick="openLimboColocar()">📥 Colocar</button>
+            <button style="background:#333;" onclick="closeLimboChoice()">✕</button>
+        </div>
+
+        <!-- Vista normal do inventário -->
+        <div id="inv-normal-view">
+            <div id="inventory-list"></div>
+            <hr style="border-color:#333; margin:8px 0">
+            <textarea id="newIName" placeholder="Nome do item" rows="1"
+                   style="width:100%; margin-bottom:4px; background:#222; color:white; border:1px solid #444; padding:5px; border-radius:4px; resize:none; overflow:hidden; font-family:inherit; font-size:inherit; line-height:1.4;"
+                   oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px'"></textarea>
+            <input type="number" id="newIQty" placeholder="Quantidade" value="1" min="1"
+                   style="width:100%; margin-bottom:6px; background:#222; color:white; border:1px solid #444; padding:5px; border-radius:4px;">
+            <div style="display:flex; gap:4px;">
+                <button class="btn-green" style="flex:1" onclick="addInventoryItem()">ADICIONAR</button>
+                <button onclick="openBulkAddItems()" title="Adicionar vários" style="padding:5px 8px; font-size:13px; background:#1a2a3a; border:1px solid #ff8c00; border-radius:6px;">+×</button>
+            </div>
+        </div>
+
+        <!-- Vista: Retirar do Limbo -->
+        <div id="inv-limbo-view" style="display:none;">
+            <p style="font-size:11px; color:#cc8800; text-align:center; margin:0 0 6px;">📦 Limbo — toque para pegar</p>
+            <div id="limbo-list"></div>
+            <button style="width:100%; margin-top:4px;" onclick="backToInvNormal()">← Voltar</button>
+        </div>
+
+        <!-- Vista: Colocar no Limbo (seleção) -->
+        <div id="inv-colocar-view" style="display:none;">
+            <p style="font-size:11px; color:#88cc00; text-align:center; margin:0 0 6px;">Selecione os itens para enviar ao limbo</p>
+            <div id="inv-select-list"></div>
+            <button class="btn-green" style="width:100%; margin-top:4px; background:#cc8800;" onclick="confirmColocarLimbo()">📦 Enviar selecionados</button>
+            <button style="width:100%; margin-top:4px;" onclick="backToInvNormal()">← Voltar</button>
+        </div>
+
+        <button style="width:100%; margin-top:8px;" onclick="closeInventoryModal()">FECHAR</button>
+    </div>
+</div>
+
+<!-- Modal Habilidades -->
+<div id="modal-skills" class="modal">
+    <div style="background:#1a001a; padding:14px; border-radius:14px; width:300px; max-height:82vh; overflow-y:auto; border:1px solid #6600aa;">
+        <h3 style="text-align:center; margin:0 0 10px; color:#cc88ff;">⚡ Habilidades</h3>
+        <div id="skills-list"></div>
+        <button onclick="toggleSkillForm()" id="btn-add-skill"
+                style="width:100%; margin-top:4px; background:#3a0055; border:1px dashed #9900ff; font-size:18px; padding:6px;">＋</button>
+        <!-- Formulário de criação (oculto por padrão) -->
+        <div id="skill-form" style="display:none; margin-top:10px;">
+            <hr style="border-color:#3a0055; margin:0 0 8px">
+            <input type="text" id="newSkillName" placeholder="Nome da habilidade"
+                   style="width:100%; margin-bottom:4px; background:#222; color:white; border:1px solid #6600aa; padding:5px; border-radius:4px;">
+            <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">
+                <label style="font-size:11px; color:#aaa; padding:0; background:none;">Tamanho:</label>
+                <input type="number" id="newSkillSize" value="50" min="10" max="300"
+                       style="width:70px; background:#222; color:white; border:1px solid #6600aa; padding:5px; border-radius:4px;">
+            </div>
+            <div class="palette-row" id="palette-skill"></div>
+            <div class="draw-wrap" id="wrap-skill-canvas">
+                <canvas id="skill-canvas" width="200" height="200"></canvas>
+            </div>
+            <div class="draw-tools">
+                <button id="dtool-skill-pen" class="tool-active" onclick="setDrawTool('skill','pen')">✏️</button>
+                <button id="dtool-skill-eraser" onclick="setDrawTool('skill','eraser')">🧽</button>
+                <input type="range" id="brush-skill" min="1" max="80" value="8" title="Grossura">
+                <input type="color" id="skillColorPicker" value="#aa00ff">
+                <button onclick="saveDrawColor('skillColorPicker')" style="border-radius:50%;padding:2px 6px !important;">＋</button>
+                <label>📥<input type="file" id="importSkillPng" accept="image/*" style="display:none"></label>
+                <button onclick="clearDrawCanvas('skill-canvas')" style="background:#555;">🗑️</button>
+            </div>
+            <button class="btn-green" style="width:100%; background:#6600aa;" onclick="addSkill()">CRIAR HABILIDADE</button>
+        </div>
+        <!-- Formulário de edição (oculto por padrão) -->
+        <div id="skill-edit-form" style="display:none; margin-top:10px;">
+            <hr style="border-color:#3a0055; margin:0 0 8px">
+            <div style="font-size:11px; color:#cc88ff; margin-bottom:6px; text-align:center;">✏️ Editando habilidade</div>
+            <input type="text" id="editSkillName" placeholder="Nome da habilidade"
+                   style="width:100%; margin-bottom:4px; background:#222; color:white; border:1px solid #6600aa; padding:5px; border-radius:4px;">
+            <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">
+                <label style="font-size:11px; color:#aaa; padding:0; background:none;">Tamanho:</label>
+                <input type="number" id="editSkillSize" value="50" min="10" max="300"
+                       style="width:70px; background:#222; color:white; border:1px solid #6600aa; padding:5px; border-radius:4px;">
+            </div>
+            <div class="palette-row" id="palette-skill-edit"></div>
+            <div class="draw-wrap" id="wrap-skill-edit-canvas">
+                <canvas id="skill-edit-canvas" width="200" height="200"></canvas>
+            </div>
+            <div class="draw-tools">
+                <button id="dtool-skilledit-pen" class="tool-active" onclick="setDrawTool('skilledit','pen')">✏️</button>
+                <button id="dtool-skilledit-eraser" onclick="setDrawTool('skilledit','eraser')">🧽</button>
+                <input type="range" id="brush-skilledit" min="1" max="80" value="8" title="Grossura">
+                <input type="color" id="skillEditColorPicker" value="#aa00ff">
+                <button onclick="saveDrawColor('skillEditColorPicker')" style="border-radius:50%;padding:2px 6px !important;">＋</button>
+                <label>📥<input type="file" id="importSkillEditPng" accept="image/*" style="display:none"></label>
+                <button onclick="clearDrawCanvas('skill-edit-canvas')" style="background:#555;">🗑️</button>
+            </div>
+            <div style="display:flex; gap:6px;">
+                <button onclick="cancelEditSkill()" style="flex:1; background:#333;">Cancelar</button>
+                <button onclick="saveEditSkill()" class="btn-green" style="flex:2; background:#6600aa;">SALVAR</button>
+            </div>
+        </div>
+        <button style="width:100%; margin-top:8px;" onclick="closeSkillsModal()">FECHAR</button>
+    </div>
+</div>
+
+<!-- Modal Bulk Add (itens ou atributos) -->
+<div id="modal-bulk-add" class="modal">
+    <div style="background:#1a1a1a; padding:16px; border-radius:14px; width:300px; max-height:80vh; overflow-y:auto; border:1px solid #555;">
+        <h3 id="bulk-add-title" style="text-align:center; margin:0 0 8px;">Adicionar vários</h3>
+        <p style="font-size:10px; color:#888; margin:0 0 8px; text-align:center;">Formato: nome quantidade, nome quantidade, ...</p>
+        <textarea id="bulk-add-text" rows="5" placeholder="Ex: Espada 2, Escudo 1, Poção de vida 3"
+            style="width:100%; background:#222; color:white; border:1px solid #555; padding:6px; border-radius:6px; font-family:inherit; font-size:12px; resize:vertical;"></textarea>
+        <div style="display:flex; gap:6px; margin-top:8px;">
+            <button onclick="closeBulkAdd()" style="flex:1; background:#333;">Cancelar</button>
+            <button class="btn-green" style="flex:2;" onclick="confirmBulkAdd()">ADICIONAR TUDO</button>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Editor de Token -->
+<div id="paint-area" class="modal">
+    <input type="text" id="nameInput" placeholder="Nome..."
+           style="width:250px; padding:8px; background:#222; color:white; border:1px solid #444; border-radius:6px;">
+    <input type="number" id="massQty" value="1" min="1" title="Cópias"
+           style="width:250px; padding:8px; background:#222; color:white; border:1px solid #444; border-radius:6px;">
+    <div style="display:flex; align-items:center; gap:8px; width:250px;">
+        <button id="btn-no-numeration" onclick="toggleNoNumeration()" style="flex:1; padding:6px 8px; font-size:11px; background:#333; border:1px solid #555; border-radius:6px;">🔢 Sem numeração: OFF</button>
+    </div>
+    <div class="palette-row" id="palette-token"></div>
+    <div class="draw-wrap" id="wrap-canvas">
+        <canvas id="canvas" width="250" height="250"></canvas>
+    </div>
+    <div class="draw-tools">
+        <button id="dtool-token-pen" class="tool-active" onclick="setDrawTool('token','pen')">✏️</button>
+        <button id="dtool-token-eraser" onclick="setDrawTool('token','eraser')">🧽</button>
+        <input type="range" id="brush-token" min="1" max="80" value="10" title="Grossura">
+        <input type="color" id="colorPicker" value="#00ff00">
+        <button onclick="saveDrawColor('colorPicker')" title="Salvar cor" style="border-radius:50%;padding:2px 6px !important;">＋</button>
+        <label title="Importar imagem">📥<input type="file" id="importPng" accept="image/*" style="display:none"></label>
+        <button onclick="clearDrawCanvas('canvas')" style="background:#555;" title="Limpar">🗑️</button>
+    </div>
+    <div style="display:flex; gap:10px;">
+        <button onclick="closeEditor()">CANCELAR</button>
+        <button class="btn-green" id="btn-save-token" onclick="saveToken()">CRIAR</button>
+    </div>
+</div>
+
+
+<!-- Modal: Nome do Mapa -->
+<div id="modal-map-name" class="modal">
+    <div style="background:#1a1a1a; padding:16px; border-radius:14px; width:300px; max-height:88vh; overflow-y:auto; border:1px solid #444;">
+        <div id="map-name-counter" style="text-align:center; font-size:11px; color:#888; margin-bottom:6px;"></div>
+        <h3 style="text-align:center; margin:0 0 10px;">🗺️ Nome do mapa</h3>
+        <img id="map-name-preview" src="" alt="preview"
+             style="width:100%; max-height:180px; object-fit:contain; border-radius:8px; border:1px solid #333; background:#111; margin-bottom:10px; display:block;">
+        <input type="text" id="map-name-input" placeholder="Nome do mapa"
+               style="width:100%; margin-bottom:8px; background:#222; color:white; border:1px solid #444; padding:8px; border-radius:6px; font-size:14px;">
+        <button class="btn-green" style="width:100%;" onclick="confirmMapName()">CONFIRMAR</button>
+        <button style="width:100%; margin-top:6px; background:#555;" onclick="skipMapName()">PULAR</button>
+    </div>
+</div>
+
+<script>
+// =====================================================================
+// SAVE / LOAD  –  sistema duplo: localStorage (rápido) + IndexedDB (completo)
+// =====================================================================
+const dbName    = "VTT_SUPREME_DB_v2", storeName = "main";
+const LS_KEY    = "VTT_QUICK_v3";
+
+const _ind = document.getElementById('save-indicator');
+let   _indTimer = null;
+function _setInd(cls) {
+    _ind.className = cls;
+    clearTimeout(_indTimer);
+    if (cls === 'saved') _indTimer = setTimeout(() => _ind.className = '', 2500);
+}
+
+let _db = null;
+function getDB() {
+    if (_db) return Promise.resolve(_db);
+    return new Promise((res, rej) => {
+        const req = indexedDB.open(dbName, 1);
+        req.onupgradeneeded = () => req.result.createObjectStore(storeName);
+        req.onsuccess = () => { _db = req.result; res(_db); };
+        req.onerror   = () => rej(req.error);
+    });
+}
+
+function saveQuick() {
+    try {
+        const tLight = {};
+        Object.entries(tokens).forEach(([id, t]) => {
+            // Remove src do token E skillDefs inteiro (tem src de imagem, só IDB guarda)
+            const { src, skillDefs, ...rest } = t;
+            tLight[id] = rest;
+        });
+        const mLight = {};
+        Object.entries(mapLayers).forEach(([id, m]) => {
+            const { src, ...rest } = m;
+            mLight[id] = rest;
+        });
+        const payload = JSON.stringify({ ts: Date.now(), state, groups, tLight, mLight, limbo });
+        localStorage.setItem(LS_KEY, payload);
+        _setInd('saved');
+    } catch(e) {
+        _setInd('error');
+    }
+}
+
+let _saveTimer = null;
+function save() {
+    _setInd('dirty');
+    saveQuick();
+    clearTimeout(_saveTimer);
+    _saveTimer = setTimeout(_idbSave, 400);
+}
+
+async function _idbSave() {
+    try {
+        const db = await getDB();
+        await new Promise((res, rej) => {
+            const tx  = db.transaction(storeName, "readwrite");
+            const req = tx.objectStore(storeName).put({ tokens, mapLayers, groups, state, limbo }, "session");
+            tx.oncomplete = res;
+            tx.onerror    = () => rej(tx.error);
+        });
+        _setInd('saved');
+    } catch(e) {
+        _setInd('error');
+    }
+}
+
+window.addEventListener('beforeunload', () => {
+    saveQuick();
+    try {
+        const db = _db;
+        if (db) {
+            db.transaction(storeName, "readwrite")
+              .objectStore(storeName)
+              .put({ tokens, mapLayers, groups, state, limbo }, "session");
+        }
+    } catch(_) {}
+});
+
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+        saveQuick();
+        _idbSave();
+    }
+});
+
+setInterval(_idbSave, 20000);
+
+async function load() {
+    let idbData = null;
+    try {
+        const db  = await getDB();
+        idbData   = await new Promise(res => {
+            const req = db.transaction(storeName, "readonly").objectStore(storeName).get("session");
+            req.onsuccess = () => res(req.result || null);
+            req.onerror   = () => res(null);
+        });
+    } catch(_) {}
+
+    if (idbData) {
+        tokens    = idbData.tokens    || {};
+        mapLayers = idbData.mapLayers || {};
+        groups    = idbData.groups    || {};
+        state     = idbData.state     || state;
+        limbo     = idbData.limbo     || [];
+    }
+
+    try {
+        const raw = localStorage.getItem(LS_KEY);
+        if (raw) {
+            const qs = JSON.parse(raw);
+            if (qs.tLight) {
+                Object.entries(qs.tLight).forEach(([id, light]) => {
+                    // Nunca sobrescreve skillDefs — imagens só existem no IDB
+                    const { skillDefs, ...lightRest } = light;
+                    if (tokens[id]) {
+                        tokens[id] = { ...tokens[id], ...lightRest };
+                    } else if (!idbData) {
+                        tokens[id] = lightRest;
+                    }
+                });
+                Object.keys(tokens).forEach(id => {
+                    if (!qs.tLight[id]) delete tokens[id];
+                });
+            }
+            if (qs.mLight) {
+                Object.entries(qs.mLight).forEach(([id, light]) => {
+                    if (mapLayers[id]) {
+                        mapLayers[id] = { ...mapLayers[id], ...light };
+                    } else if (!idbData) {
+                        mapLayers[id] = light;
+                    }
+                });
+                Object.keys(mapLayers).forEach(id => {
+                    if (!qs.mLight[id]) delete mapLayers[id];
+                });
+            }
+            if (qs.state)  state  = qs.state;
+            if (qs.groups) groups = qs.groups;
+            if (qs.limbo)  limbo  = qs.limbo;
+        }
+    } catch(_) {}
+
+    Object.keys(tokens).forEach(id => {
+        if (!tokens[id].inventory) tokens[id].inventory = [];
+        ensureVisao(tokens[id]);
+        if (tokens[id].src) renderToken(id, tokens[id]);
+    });
+    renderAllMaps();
+    updateTransform();
+    updateCharList();
+    updateMapUI();
+    _setInd('saved');
+}
+
+// =====================================================================
+// ESTADO
+// =====================================================================
+let state = { scale:0.5, x:window.innerWidth/2, y:window.innerHeight/2 };
+let tokens={}, mapLayers={}, groups={};
+let limbo = [];             // itens do limbo compartilhado: [{name, qty}]
+// skillDefs agora fica em tokens[id].skillDefs (por token)
+let skillInstances = {};    // instâncias no mapa: { instanceId: {skillId, wx, wy, el} } — NÃO salvo
+
+let pointers=[], lastPinchDist=0, initialAngle=0;
+let selectedToken=null, isDragging=false, drawing=false, currentTool='pen';
+let skillDrawing=false, skillTool='pen';
+let visionActive=false;
+
+const world    = document.getElementById('world');
+const viewport = document.getElementById('viewport');
+const cvs      = document.getElementById('canvas');
+let   ctx;   // será inicializado em setupDrawCanvas
+const fogOverlay  = document.getElementById('fog-overlay');
+const fogCanvas   = document.getElementById('fog-canvas');
+const fogCtx      = fogCanvas.getContext('2d');
+
+const skillCvs = document.getElementById('skill-canvas');
+let   skillCtx;  // será inicializado em setupDrawCanvas
+let   skillEditCvs, skillEditCtx;
+
+// =====================================================================
+// VISÃO
+// =====================================================================
+const VISAO_ATTR    = 'Visão';
+const VISAO_DEFAULT = 0;
+
+function ensureVisao(t) {
+    if (!t.counters) t.counters = [];
+    if (!t.counters.find(c => c.name === VISAO_ATTR)) {
+        t.counters.unshift({ name: VISAO_ATTR, cur: VISAO_DEFAULT, max: Infinity, showOnToken: false, protected: true });
+    }
+}
+
+function getVisao(t) {
+    const c = (t.counters || []).find(c => c.name === VISAO_ATTR);
+    return c ? Math.max(0, c.cur) : 0;
+}
+
+// =====================================================================
+// VISION WALLS (paredes de bloqueio de visão)
+// =====================================================================
+let visionWalls = [];       // [{x1,y1,x2,y2}] em coords de mundo
+let _wallDrawMode = false;
+let _wallSvg = null;        // referência ao SVG dentro de #world
+let _previewLine = null;    // elemento SVG temporário enquanto desenha
+
+function _getWallSvg(){
+    if(!_wallSvg) _wallSvg = document.getElementById('wall-svg');
+    return _wallSvg;
+}
+
+function _redrawWalls(){
+    const svg = _getWallSvg();
+    svg.innerHTML = '';
+    visionWalls.forEach((w, i) => {
+        const line = document.createElementNS('http://www.w3.org/2000/svg','line');
+        line.setAttribute('x1', w.x1); line.setAttribute('y1', w.y1);
+        line.setAttribute('x2', w.x2); line.setAttribute('y2', w.y2);
+        line.setAttribute('stroke', 'rgba(220,40,40,0.18)');
+        line.setAttribute('stroke-width', '3');
+        line.setAttribute('stroke-linecap', 'round');
+        line.dataset.wallIdx = i;
+        svg.appendChild(line);
+    });
+}
+
+function toggleWallDrawMode(){
+    _wallDrawMode = !_wallDrawMode;
+    if(_wallDrawMode) { _wallEraseMode = false; _syncWallEraseBtn(); }
+    const btn = document.getElementById('btn-wall-draw');
+    if(_wallDrawMode){
+        btn.style.background = '#3a0030';
+        btn.style.border     = '1px solid #ff44cc';
+        btn.style.color      = '#ff88ee';
+        viewport.style.cursor = 'crosshair';
+    } else {
+        btn.style.background = '#444';
+        btn.style.border     = '';
+        btn.style.color      = '';
+        viewport.style.cursor = '';
+        if(_previewLine){ _previewLine.remove(); _previewLine = null; }
+    }
+}
+
+let _wallEraseMode = false;
+
+function toggleWallEraseMode(){
+    _wallEraseMode = !_wallEraseMode;
+    if(_wallEraseMode && _wallDrawMode){
+        // Desativa o modo de desenho
+        _wallDrawMode = false;
+        document.getElementById('btn-wall-draw').style.background = '#444';
+        document.getElementById('btn-wall-draw').style.border = '';
+        document.getElementById('btn-wall-draw').style.color  = '';
+        if(_previewLine){ _previewLine.remove(); _previewLine = null; }
+    }
+    _syncWallEraseBtn();
+    viewport.style.cursor = _wallEraseMode ? 'cell' : '';
+}
+
+function _syncWallEraseBtn(){
+    const btn = document.getElementById('btn-wall-erase');
+    if(!btn) return;
+    if(_wallEraseMode){
+        btn.style.background = '#3a1a00';
+        btn.style.border     = '1px solid #ff8c00';
+        btn.style.color      = '#ffcc88';
+    } else {
+        btn.style.background = '#444';
+        btn.style.border     = '';
+        btn.style.color      = '';
+    }
+}
+
+// Retorna o índice da parede mais próxima de (wx,wy) em coords de mundo, ou -1
+function _nearestWallIdx(wx, wy, maxDistWorld){
+    let best = -1, bestD = maxDistWorld;
+    visionWalls.forEach((w, i) => {
+        // Distância de ponto a segmento
+        const dx = w.x2 - w.x1, dy = w.y2 - w.y1;
+        const lenSq = dx*dx + dy*dy;
+        let t = lenSq > 0 ? ((wx-w.x1)*dx + (wy-w.y1)*dy) / lenSq : 0;
+        t = Math.max(0, Math.min(1, t));
+        const cx = w.x1 + t*dx, cy = w.y1 + t*dy;
+        const d = Math.hypot(wx-cx, wy-cy);
+        if(d < bestD){ bestD = d; best = i; }
+    });
+    return best;
+}
+
+// =====================================================================
+// FOG OF WAR — ray-casting quando há paredes, gradiente simples caso contrário
+// =====================================================================
+
+// Interseção raio-segmento. Retorna t >= 0 (distância ao longo do raio) ou Infinity.
+function _raySegIntersect(ox, oy, dx, dy, x1, y1, x2, y2){
+    const rx = x2 - x1, ry = y2 - y1;
+    const denom = dx * ry - dy * rx;
+    if(Math.abs(denom) < 1e-10) return Infinity;
+    const t = ((x1 - ox) * ry - (y1 - oy) * rx) / denom;
+    const u = ((x1 - ox) * dy - (y1 - oy) * dx) / denom;
+    if(t >= -1e-6 && u >= -1e-6 && u <= 1 + 1e-6) return Math.max(0, t);
+    return Infinity;
+}
+
+// Normaliza um ângulo para [0, 2π)
+function _normAngle(a){ const TWO_PI = Math.PI*2; return ((a % TWO_PI) + TWO_PI) % TWO_PI; }
+
+// Computa polígono de visibilidade em coords de mundo (corrigido)
+function _computeVisibilityPolygon(ox, oy, maxDist, walls){
+    const EPS = 0.00018;
+
+    // Ângulos base a cada 0.5° — todos normalizados para [0,2π)
+    const angleArr = [];
+    for(let i = 0; i < 720; i++) angleArr.push(i * Math.PI / 360);
+
+    // Adiciona ângulos para cada endpoint de parede (±ε para sombra limpa)
+    for(const w of walls){
+        for(const [ex, ey] of [[w.x1,w.y1],[w.x2,w.y2]]){
+            const a = _normAngle(Math.atan2(ey - oy, ex - ox));
+            angleArr.push(_normAngle(a - EPS), a, _normAngle(a + EPS));
+        }
+    }
+
+    // Ordena em sentido horário a partir de 0
+    angleArr.sort((a, b) => a - b);
+
+    // Para cada ângulo, lança raio e acha a menor interseção
+    const pts = [];
+    for(const angle of angleArr){
+        const rdx = Math.cos(angle), rdy = Math.sin(angle);
+        let minT = maxDist;
+        for(const w of walls){
+            const t = _raySegIntersect(ox, oy, rdx, rdy, w.x1, w.y1, w.x2, w.y2);
+            if(t < minT) minT = t;
+        }
+        pts.push({ x: ox + minT * rdx, y: oy + minT * rdy });
+    }
+    return pts;
+}
+
+function renderFogMask() {
+    const W = window.innerWidth, H = window.innerHeight;
+    fogCanvas.width = W; fogCanvas.height = H;
+
+    fogCtx.fillStyle = 'black';
+    fogCtx.fillRect(0, 0, W, H);
+
+    const hasWalls = visionWalls.length > 0;
+
+    Object.values(tokens).filter(t => !t.hidden).forEach(t => {
+        const visaoMundo = getVisao(t);
+        if (visaoMundo <= 0) return;
+
+        const visao = visaoMundo * state.scale;
+        const fade  = visao * 0.4;
+        const sx    = t.x * state.scale + state.x;
+        const sy    = t.y * state.scale + state.y;
+        const total = visao + fade;
+        const f     = visao / total;
+
+        const grad = fogCtx.createRadialGradient(sx, sy, 0, sx, sy, total);
+        grad.addColorStop(0,        'rgba(0,0,0,1)');
+        grad.addColorStop(0.88 * f, 'rgba(0,0,0,1)');
+        grad.addColorStop(f,        'rgba(0,0,0,0.22)');
+        grad.addColorStop(1,        'rgba(0,0,0,0)');
+
+        fogCtx.save();
+        fogCtx.globalCompositeOperation = 'destination-out';
+
+        if(hasWalls){
+            // Ray-casting: cria polígono de visibilidade e usa como clip
+            const worldPts = _computeVisibilityPolygon(t.x, t.y, visaoMundo + visaoMundo * 0.4, visionWalls);
+            fogCtx.beginPath();
+            if(worldPts.length > 0){
+                const first = worldPts[0];
+                fogCtx.moveTo(first.x * state.scale + state.x, first.y * state.scale + state.y);
+                for(let i = 1; i < worldPts.length; i++){
+                    const p = worldPts[i];
+                    fogCtx.lineTo(p.x * state.scale + state.x, p.y * state.scale + state.y);
+                }
+                fogCtx.closePath();
+            }
+            fogCtx.clip();
+        } else {
+            // Sem paredes: clip circular simples
+            fogCtx.beginPath();
+            fogCtx.arc(sx, sy, total, 0, Math.PI * 2);
+            fogCtx.clip();
+        }
+
+        fogCtx.fillStyle = grad;
+        fogCtx.fillRect(0, 0, W, H);
+        fogCtx.restore();
+    });
+
+    const dataURL = fogCanvas.toDataURL();
+    fogOverlay.style.maskImage = `url("${dataURL}")`;
+    fogOverlay.style.webkitMaskImage = `url("${dataURL}")`;
+}
+
+let fogRafId = null;
+function scheduleFog() {
+    if (!visionActive) return;
+    if (fogRafId) cancelAnimationFrame(fogRafId);
+    fogRafId = requestAnimationFrame(() => { renderFogMask(); fogRafId = null; });
+}
+
+function toggleVision() {
+    visionActive = !visionActive;
+    const btn = document.getElementById('btn-toggle-vision');
+    if (visionActive) {
+        fogOverlay.style.display = 'block';
+        btn.style.background = '#00ff00'; btn.style.color = 'black';
+        renderFogMask();
+    } else {
+        fogOverlay.style.display = 'none';
+        fogOverlay.style.maskImage = '';
+        fogOverlay.style.webkitMaskImage = '';
+        btn.style.background = '#444'; btn.style.color = 'white';
+    }
+}
+
+// =====================================================================
+// CÂMERA / TRANSFORM
+// =====================================================================
+let transformRafId = null;
+
+function requestTransform() {
+    if (transformRafId) return;
+    transformRafId = requestAnimationFrame(flushTransform);
+}
+
+function flushTransform() {
+    transformRafId = null;
+    world.style.transform = `translate3d(${Math.round(state.x)}px,${Math.round(state.y)}px,0) scale(${state.scale})`;
+    document.querySelectorAll('.token-container,.map-layer,.skill-instance').forEach(el => {
+        const id   = el.dataset.id || el.id;
+        const data = tokens[id] || mapLayers[id];
+        if (el.classList.contains('skill-instance')) return; // skill-instances always visible
+        const vis  = data && !data.hidden;
+        const want = el.classList.contains('map-layer') ? 'block' : 'flex';
+        if (el.style.display !== (vis ? want : 'none')) {
+            el.style.display = vis ? want : 'none';
+        }
+    });
+    scheduleFog();
+}
+
+function updateTransform() { requestTransform(); }
+
+function resetCamera() {
+    state = { scale:0.5, x:window.innerWidth/2, y:window.innerHeight/2 };
+    flushTransform(); save();
+}
+
+function resetLogic() {
+    pointers=[]; lastPinchDist=0; initialAngle=0; isDragging=false; drawing=false; skillDrawing=false;
+    const btn=document.getElementById('btn-reset-logic');
+    if(btn){const o=btn.style.background; btn.style.background='#00ff00'; setTimeout(()=>btn.style.background=o,200);}
+}
+
+// =====================================================================
+// EVENTOS DE TOQUE / MOUSE
+// =====================================================================
+// Helpers para converter coordenadas de tela → mundo
+function _screenToWorld(cx, cy){
+    return { wx: (cx - state.x) / state.scale, wy: (cy - state.y) / state.scale };
+}
+
+viewport.onpointerdown = e => {
+    // ── MODO BORRACHA ─────────────────────────────────────────────────
+    if(_wallEraseMode){
+        // Se um segundo dedo chega (pinça): adiciona ao array e deixa handler global tomar conta
+        if(e.pointerType === 'touch' && !e.isPrimary){
+            if(!isDragging) pointers.push(e);
+            return;
+        }
+        e.preventDefault(); e.stopPropagation();
+        if(!isDragging) pointers.push(e);
+        let _eraseActive = true;
+        const eraseAt = ev => {
+            if(!_eraseActive) return;
+            if(pointers.length >= 2){ _eraseActive = false; return; }
+            const {wx, wy} = _screenToWorld(ev.clientX, ev.clientY);
+            const idx = _nearestWallIdx(wx, wy, 22 / state.scale);
+            if(idx !== -1){ visionWalls.splice(idx, 1); _redrawWalls(); scheduleFog(); }
+        };
+        eraseAt(e);
+        const onMove = mv => eraseAt(mv);
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', uv => {
+            _eraseActive = false;
+            window.removeEventListener('pointermove', onMove);
+            pointers = pointers.filter(p => p.pointerId !== uv.pointerId);
+        }, {once:true});
+        return;
+    }
+    // ── MODO PAREDE ───────────────────────────────────────────────────
+    if(_wallDrawMode){
+        // Se um segundo dedo chega (pinça): adiciona ao array e deixa handler global tomar conta
+        if(e.pointerType === 'touch' && !e.isPrimary){
+            if(!isDragging) pointers.push(e);
+            return;
+        }
+        // Botão direito: remove parede mais próxima
+        if(e.button === 2){
+            const {wx, wy} = _screenToWorld(e.clientX, e.clientY);
+            const idx = _nearestWallIdx(wx, wy, 30 / state.scale);
+            if(idx !== -1){
+                visionWalls.splice(idx, 1);
+                _redrawWalls();
+                scheduleFog();
+            }
+            return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+
+        // Registra o pointer no array para que pinça funcione mesmo em modo parede
+        if(!isDragging) pointers.push(e);
+
+        // Desenho livre (freehand) — coleta pontos e gera segmentos consecutivos
+        let lastPt = _screenToWorld(e.clientX, e.clientY);
+        let _freehandActive = true;
+
+        const onMove = mv => {
+            if(!_freehandActive) return;
+            // Se um segundo dedo foi adicionado (pinça), cancela o desenho e deixa
+            // o handler global de pinça tomar conta
+            if(pointers.length >= 2){
+                _freehandActive = false;
+                return;
+            }
+            const cur = _screenToWorld(mv.clientX, mv.clientY);
+            const dist = Math.hypot(cur.wx - lastPt.wx, cur.wy - lastPt.wy);
+            if(dist > 3 / state.scale){
+                visionWalls.push({ x1: lastPt.wx, y1: lastPt.wy, x2: cur.wx, y2: cur.wy });
+                _redrawWalls();
+                scheduleFog();
+                lastPt = cur;
+            }
+        };
+        const onUp = uv => {
+            _freehandActive = false;
+            window.removeEventListener('pointermove', onMove);
+            pointers = pointers.filter(p => p.pointerId !== uv.pointerId);
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp, {once: true});
+        return;
+    }
+    // ── MODO NORMAL ───────────────────────────────────────────────────
+    if(pointers.length>5) pointers=[];
+    if(!isDragging) pointers.push(e);
+    if(pointers.length<2) lastPinchDist=0;
+};
+
+// Bloqueia menu de contexto ao usar modo parede (botão direito apaga paredes)
+viewport.addEventListener('contextmenu', e => { if(_wallDrawMode) e.preventDefault(); });
+
+let lastCharListUpdate = 0;
+window.onpointermove = e => {
+    const idx = pointers.findIndex(p => p.pointerId === e.pointerId);
+    if(idx === -1) return;
+    pointers[idx] = e;
+
+    if(pointers.length === 2) {
+        const p1=pointers[0], p2=pointers[1];
+        const dist=Math.hypot(p1.clientX-p2.clientX, p1.clientY-p2.clientY);
+        const angle=Math.atan2(p2.clientY-p1.clientY, p2.clientX-p1.clientX)*180/Math.PI;
+        if(lastPinchDist > 0) {
+            const ratio = dist / lastPinchDist;
+            const angleDiff = angle - initialAngle;
+            const tEl = p1.target.closest('.token-container') || p1.target.closest('.map-layer');
+            if(tEl && tEl.classList.contains('token-container')) {
+                const t = tokens[tEl.id];
+                if(t && !t.fixed){
+                    t.size = Math.max(10, t.size*ratio);
+                    t.rotation = (t.rotation||0) + angleDiff;
+                    tEl.style.transform = `translate3d(-50%,-50%,0) rotate(${t.rotation}deg)`;
+                    const img = tEl.querySelector('.token-img');
+                    img.style.width = t.size+'px'; img.style.height = t.size+'px';
+                    updateTokenVisual(tEl.id);
+                }
+            } else if(tEl && tEl.classList.contains('map-layer')) {
+                const m = mapLayers[tEl.dataset.id];
+                if(m && !m.locked){
+                    m.w = Math.max(50, m.w * ratio);
+                    const rawRot = (m.rotation || 0) + angleDiff;
+                    // Snap para 0/90/180/270 se estiver próximo (dentro de 5°)
+                    const SNAP_DEG = 5;
+                    const norm = ((rawRot % 360) + 360) % 360;
+                    const nearest = Math.round(norm / 90) * 90;
+                    if(Math.abs(norm - nearest) < SNAP_DEG || Math.abs(norm - nearest) > 360 - SNAP_DEG){
+                        m.rotation = nearest % 360;
+                        m._snapped = true;
+                    } else {
+                        m.rotation = rawRot;
+                        m._snapped = false;
+                    }
+                    tEl.style.width = m.w + 'px';
+                    tEl.style.transform = `rotate(${m.rotation}deg)`;
+                }
+            } else {
+                const cx=(p1.clientX+p2.clientX)/2, cy=(p1.clientY+p2.clientY)/2;
+                state.scale = Math.max(0.005, Math.min(20, state.scale*ratio));
+                state.x = cx-(cx-state.x)*ratio;
+                state.y = cy-(cy-state.y)*ratio;
+            }
+        }
+        lastPinchDist=dist; initialAngle=angle;
+    } else if(pointers.length === 1 && !isDragging && !drawing && !skillDrawing && !_wallDrawMode && !_wallEraseMode) {
+        state.x += e.movementX; state.y += e.movementY;
+    }
+
+    requestTransform();
+
+    const now = Date.now();
+    if(now - lastCharListUpdate > 200) {
+        if(document.getElementById('char-list-panel').style.display === 'block') updateCharList();
+        if(document.getElementById('item-list-panel').style.display === 'block') updateItemList();
+        lastCharListUpdate = now;
+    }
+};
+
+window.onpointerup = e => {
+    pointers = pointers.filter(p => p.pointerId !== e.pointerId);
+    if(pointers.length < 2){ lastPinchDist=0; initialAngle=0; }
+    saveQuick();
+    clearTimeout(_saveTimer);
+    _saveTimer = setTimeout(_idbSave, 1500);
+};
+
+// =====================================================================
+// TOKENS
+// =====================================================================
+function renderToken(id, info) {
+    let c = document.getElementById(id); if(c) c.remove();
+    c = document.createElement('div');
+    c.className = 'token-container' + (info.groupId ? ' in-group' : '');
+    c.id = id;
+    c.style.left = info.x+'px'; c.style.top = info.y+'px';
+    c.style.display = info.hidden ? 'none' : 'flex';
+    c.style.transform = `translate3d(-50%,-50%,0) rotate(${info.rotation||0}deg)`;
+    c.innerHTML = `<div class="token-label-box"><div class="token-label">${info.name}</div><div class="token-counter-display"></div></div>
+        <img src="${info.src}" class="token-img" style="width:${info.size}px;height:${info.size}px;border:${info.fixed?'2px solid red':'1px solid rgba(255,255,255,0.12)'}">`;
+    c.onpointerdown = e => {
+        e.stopPropagation();
+        _resetDeleteBtn();
+        if(selectedToken) selectedToken.classList.remove('selected');
+        selectedToken = c; c.classList.add('selected');
+        document.getElementById('tool-bar').style.display = 'flex';
+        document.getElementById('fix-btn').innerHTML = info.fixed ? '🔓' : '📌';
+        updateSiblingBar();
+        if(info.fixed || pointers.length > 1) return;
+        isDragging = true;
+        let sx = e.clientX, sy = e.clientY;
+        const move = m => {
+            const dx = (m.clientX-sx)/state.scale, dy = (m.clientY-sy)/state.scale;
+            const ids = info.groupId ? (groups[info.groupId]||[id]) : [id];
+            ids.forEach(tid => {
+                if(!tokens[tid]) return;
+                tokens[tid].x += dx; tokens[tid].y += dy;
+                const el = document.getElementById(tid);
+                if(el){ el.style.left = tokens[tid].x+'px'; el.style.top = tokens[tid].y+'px'; }
+            });
+            sx = m.clientX; sy = m.clientY;
+            scheduleFog();
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', () => {
+            isDragging = false;
+            window.removeEventListener('pointermove', move);
+            // Verifica se o token caiu dentro de um portal
+            _checkTokenPortalCollision(id);
+            save();
+        }, {once:true});
+    };
+    world.appendChild(c);
+    updateTokenVisual(id);
+}
+
+function updateTokenVisual(id) {
+    const el = document.getElementById(id); if(!el) return;
+    const t = tokens[id];
+    const labelEl = el.querySelector('.token-label');
+    const ctrEl = el.querySelector('.token-counter-display');
+    if(labelEl) labelEl.style.fontSize = Math.max(10, t.size*0.22)+'px';
+    if(ctrEl){
+        const lines = (t.counters||[])
+            .filter(c => c.showOnToken && c.name !== VISAO_ATTR)
+            .map(c => `${c.name}: ${c.cur}${c.max!==Infinity?'/'+c.max:''}`);
+        ctrEl.innerHTML = lines.join('<br>');
+        ctrEl.style.fontSize = Math.max(8, t.size*0.16)+'px';
+    }
+}
+
+function toggleFix(){
+    const t = tokens[selectedToken.id]; t.fixed = !t.fixed;
+    selectedToken.querySelector('.token-img').style.border = t.fixed ? '2px solid red' : '1px solid rgba(255,255,255,0.12)';
+    document.getElementById('fix-btn').innerHTML = t.fixed ? '🔓' : '📌'; save();
+}
+
+function toggleGroup(){
+    const id = selectedToken.id;
+    if(tokens[id].groupId){
+        const g = tokens[id].groupId;
+        if(groups[g]) groups[g] = groups[g].filter(t => t !== id);
+        tokens[id].groupId = null; selectedToken.classList.remove('in-group');
+    } else {
+        const tid = Object.keys(tokens).find(t => t!==id && Math.hypot(tokens[id].x-tokens[t].x,tokens[id].y-tokens[t].y)<100);
+        if(tid){
+            const g = tokens[tid].groupId || 'g_'+Date.now();
+            if(!groups[g]) groups[g]=[tid];
+            if(!groups[g].includes(id)) groups[g].push(id);
+            tokens[id].groupId = g; tokens[tid].groupId = g;
+            selectedToken.classList.add('in-group');
+            const el = document.getElementById(tid); if(el) el.classList.add('in-group');
+        }
+    }
+    save();
+}
+
+function deselect(){ _resetDeleteBtn(); if(selectedToken) selectedToken.classList.remove('selected'); selectedToken=null; document.getElementById('tool-bar').style.display='none'; document.getElementById('tool-bar-2').style.display='none'; }
+
+// =====================================================================
+// APLICAR PARA TODOS (tokens com mesmo nome base)
+// =====================================================================
+function getBaseName(name){
+    // Remove número(s) do final, com ou sem espaço: "Goblin2", "Goblin 12" → "Goblin"
+    return name.replace(/\s*\d+$/, '').trim();
+}
+function getSiblings(tokenId){
+    const t = tokens[tokenId];
+    if(!t) return [];
+    const base = getBaseName(t.name).toLowerCase();
+    if(!base) return [];
+    return Object.values(tokens).filter(other =>
+        other.id !== tokenId && getBaseName(other.name).toLowerCase() === base
+    );
+}
+function updateSiblingBar(){
+    const bar2 = document.getElementById('tool-bar-2');
+    if(!selectedToken){ bar2.style.display = 'none'; return; }
+    const siblings = getSiblings(selectedToken.id);
+    bar2.style.display = siblings.length > 0 ? 'flex' : 'none';
+}
+function applyToAll(){
+    if(!selectedToken) return;
+    const src = tokens[selectedToken.id];
+    const siblings = getSiblings(selectedToken.id);
+    if(siblings.length === 0) return;
+    const names = siblings.map(s => s.name).join(', ');
+    if(!confirm(`Replicar tudo de "${src.name}" para: ${names}?`)) return;
+    siblings.forEach(target => {
+        // Copia profunda de counters, inventory e skillDefs — mantém posição, src(imagem) e tamanho do destino
+        target.counters   = JSON.parse(JSON.stringify(src.counters   || []));
+        target.inventory  = JSON.parse(JSON.stringify(src.inventory  || []));
+        target.skillDefs  = JSON.parse(JSON.stringify(src.skillDefs  || {}));
+        // Atualiza visual dos counters no token
+        updateTokenVisual(target.id);
+    });
+    save();
+}
+
+let _deleteConfirmPending = false;
+let _deleteConfirmTimer  = null;
+
+function _resetDeleteBtn(){
+    _deleteConfirmPending = false;
+    clearTimeout(_deleteConfirmTimer);
+    const btn = document.getElementById('btn-delete-token');
+    if(btn){ btn.innerHTML = '🗑️'; btn.style.background = '#dc3545'; btn.style.outline = ''; }
+}
+
+function deleteTokenConfirm(){
+    if(!selectedToken) return;
+    if(!_deleteConfirmPending){
+        // Primeiro clique: entra em modo de confirmação
+        _deleteConfirmPending = true;
+        const btn = document.getElementById('btn-delete-token');
+        if(btn){ btn.innerHTML = '❓'; btn.style.background = '#ff8c00'; btn.style.outline = '2px solid #fff'; }
+        // Cancela automaticamente após 2 s sem segundo clique
+        _deleteConfirmTimer = setTimeout(_resetDeleteBtn, 2000);
+    } else {
+        // Segundo clique: confirma exclusão
+        _resetDeleteBtn();
+        deleteToken();
+    }
+}
+
+function deleteToken(){ if(!selectedToken)return; delete tokens[selectedToken.id]; selectedToken.remove(); deselect(); updateCharList(); save(); }
+function resizeToken(f){
+    if(!selectedToken)return;
+    tokens[selectedToken.id].size = Math.max(10, tokens[selectedToken.id].size*f);
+    const img = selectedToken.querySelector('.token-img');
+    img.style.width = tokens[selectedToken.id].size+'px'; img.style.height = tokens[selectedToken.id].size+'px';
+    updateTokenVisual(selectedToken.id); save();
+}
+window.teleport = id => {
+    tokens[id].x = (window.innerWidth/2-state.x)/state.scale;
+    tokens[id].y = (window.innerHeight/2-state.y)/state.scale;
+    const el = document.getElementById(id);
+    if(el){ el.style.left = tokens[id].x+'px'; el.style.top = tokens[id].y+'px'; }
+    scheduleFog(); save();
+};
+window.tV = id => {
+    tokens[id].hidden = !tokens[id].hidden;
+    const el = document.getElementById(id);
+    if(el) el.style.display = tokens[id].hidden ? 'none' : 'flex';
+    updateCharList(); scheduleFog(); save();
+};
+
+// =====================================================================
+// EDITOR DE TOKEN
+// =====================================================================
+function openEditor(){
+    document.getElementById('paint-area').style.display='flex';
+    ctx.clearRect(0,0,250,250);
+    document.getElementById('nameInput').value='';
+    document.getElementById('massQty').value=1;
+    const b=document.getElementById('btn-save-token'); b.innerText='CRIAR'; b.onclick=saveToken;
+}
+function closeEditor(){
+    document.getElementById('paint-area').style.display='none';
+    const b=document.getElementById('btn-save-token'); b.innerText='CRIAR'; b.onclick=saveToken;
+}
+let _noNumeration = false;
+function toggleNoNumeration(){
+    _noNumeration = !_noNumeration;
+    const btn = document.getElementById('btn-no-numeration');
+    if(btn){
+        btn.textContent = _noNumeration ? '🔢 Sem numeração: ON' : '🔢 Sem numeração: OFF';
+        btn.style.background = _noNumeration ? '#28a745' : '#333';
+        btn.style.borderColor = _noNumeration ? '#28a745' : '#555';
+    }
+}
+
+function saveToken(){
+    const baseId='t_'+Date.now(), qty=parseInt(document.getElementById('massQty').value)||1;
+    const nameBase=document.getElementById('nameInput').value||'Novo', imgData=cvs.toDataURL();
+    const sx=(window.innerWidth/2-state.x)/state.scale, sy=(window.innerHeight/2-state.y)/state.scale;
+    // Stack offset: icons pile up slightly to give a "pages" effect, no auto-group
+    const STACK_OFFSET = 14;
+    for(let i=0;i<qty;i++){
+        const id=qty===1?baseId:`${baseId}_${i}`;
+        const tokenName = (qty===1 || _noNumeration) ? nameBase : `${nameBase} ${i+1}`;
+        const t={id,name:tokenName,src:imgData,x:sx+(i*STACK_OFFSET),y:sy+(i*STACK_OFFSET),size:60,counters:[],inventory:[],fixed:false,groupId:null,rotation:0};
+        ensureVisao(t);
+        tokens[id]=t;
+        renderToken(id, tokens[id]);
+    }
+    save(); closeEditor(); updateCharList(); scheduleFog();
+}
+function openEditToken(){
+    if(!selectedToken) return;
+    const t=tokens[selectedToken.id];
+    document.getElementById('paint-area').style.display='flex';
+    document.getElementById('nameInput').value=t.name;
+    document.getElementById('massQty').value=1;
+    const img=new Image(); img.onload=()=>{ctx.clearRect(0,0,250,250); ctx.drawImage(img,0,0,250,250);}; img.src=t.src;
+    const b=document.getElementById('btn-save-token'); b.innerText='ATUALIZAR';
+    b.onclick=()=>{
+        t.name=document.getElementById('nameInput').value;
+        t.src=cvs.toDataURL();
+        const el=document.getElementById(t.id);
+        if(el){ el.querySelector('.token-label').innerText=t.name; el.querySelector('.token-img').src=t.src; }
+        closeEditor(); updateCharList(); save();
+    };
+}
+window.editToken = id => {
+    const t=tokens[id]; if(!t)return;
+    const n=prompt('Novo nome:',t.name); if(n===null)return;
+    t.name=n.trim()||t.name;
+    const el=document.getElementById(id); if(el) el.querySelector('.token-label').innerText=t.name;
+    updateCharList(); save();
+};
+
+// =====================================================================
+// SISTEMA DE DESENHO UNIFICADO
+// =====================================================================
+let savedColors = JSON.parse(localStorage.getItem('VTT_COLORS') || '["#00ff00","#ff3333","#3399ff","#ffcc00","#aa00ff","#ffffff"]');
+const _drawTool  = {};   // { key: 'pen'|'eraser' }
+const _drawZoom  = {};   // { canvasId: number }
+
+function saveDrawColor(pickerId){
+    const c = document.getElementById(pickerId).value;
+    if(!savedColors.includes(c)){ savedColors.unshift(c); if(savedColors.length > 12) savedColors.pop(); }
+    localStorage.setItem('VTT_COLORS', JSON.stringify(savedColors));
+    renderAllPalettes();
+}
+function deleteDrawColor(i){
+    savedColors.splice(i, 1);
+    localStorage.setItem('VTT_COLORS', JSON.stringify(savedColors));
+    renderAllPalettes();
+}
+function renderPalette(containerId, pickerId){
+    const el = document.getElementById(containerId); if(!el) return;
+    el.innerHTML = '';
+    savedColors.forEach((color, i) => {
+        const sw = document.createElement('div');
+        sw.className = 'color-swatch';
+        sw.style.background = color;
+        sw.title = color;
+        sw.onclick = () => { document.getElementById(pickerId).value = color; };
+        sw.innerHTML = `<span class="swatch-del" onclick="event.stopPropagation();deleteDrawColor(${i})">×</span>`;
+        el.appendChild(sw);
+    });
+}
+function renderAllPalettes(){
+    renderPalette('palette-token',      'colorPicker');
+    renderPalette('palette-skill',      'skillColorPicker');
+    renderPalette('palette-skill-edit', 'skillEditColorPicker');
+}
+function setDrawTool(key, tool){
+    _drawTool[key] = tool;
+    ['pen','eraser'].forEach(t => {
+        const btn = document.getElementById(`dtool-${key}-${t}`);
+        if(btn) btn.classList.toggle('tool-active', t === tool);
+    });
+}
+function zoomDrawCanvas(canvasId, wrapId, factor){
+    const cvs2 = document.getElementById(canvasId);
+    _drawZoom[canvasId] = Math.max(0.25, Math.min(8, (_drawZoom[canvasId]||1) * factor));
+    const z = _drawZoom[canvasId];
+    cvs2.style.width  = (cvs2.width  * z) + 'px';
+    cvs2.style.height = (cvs2.height * z) + 'px';
+}
+function clearDrawCanvas(canvasId){
+    const cvs2 = document.getElementById(canvasId);
+    cvs2.getContext('2d').clearRect(0, 0, cvs2.width, cvs2.height);
+}
+function loadImgToCanvas(canvasId, src){
+    const cvs2 = document.getElementById(canvasId);
+    const ctx2  = cvs2.getContext('2d');
+    const img   = new Image();
+    img.onload  = () => {
+        ctx2.clearRect(0, 0, cvs2.width, cvs2.height);
+        const ratio = Math.min(cvs2.width/img.width, cvs2.height/img.height);
+        ctx2.drawImage(img, (cvs2.width-img.width*ratio)/2, (cvs2.height-img.height*ratio)/2, img.width*ratio, img.height*ratio);
+    };
+    img.src = src;
+}
+function setupDrawCanvas(canvasEl, pickerId, toolKey, brushId){
+    const ctx2 = canvasEl.getContext('2d');
+    _drawTool[toolKey] = 'pen';
+    _drawZoom[canvasEl.id] = 1;
+    let px = 0, py = 0;
+    let activePointerId = null;
+
+    canvasEl.addEventListener('pointerdown', e => {
+        e.preventDefault(); e.stopPropagation();
+        // Se já tem um dedo desenhando, ignora os outros
+        if(activePointerId !== null) return;
+        activePointerId = e.pointerId;
+        canvasEl.setPointerCapture(e.pointerId);
+        const r = canvasEl.getBoundingClientRect();
+        px = (e.clientX - r.left) * (canvasEl.width / r.width);
+        py = (e.clientY - r.top)  * (canvasEl.height / r.height);
+        canvasEl.dataset.drawing = '1';
+    }, { passive: false });
+
+    canvasEl.addEventListener('pointermove', e => {
+        if(!canvasEl.dataset.drawing) return;
+        // Só processa o dedo que iniciou o desenho
+        if(e.pointerId !== activePointerId) return;
+        e.preventDefault();
+        const r  = canvasEl.getBoundingClientRect();
+        const nx = (e.clientX - r.left) * (canvasEl.width  / r.width);
+        const ny = (e.clientY - r.top)  * (canvasEl.height / r.height);
+        const brush = parseInt(document.getElementById(brushId)?.value || '10');
+        const tool  = _drawTool[toolKey] || 'pen';
+        ctx2.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over';
+        ctx2.strokeStyle = document.getElementById(pickerId).value;
+        ctx2.lineWidth   = brush;
+        ctx2.lineCap     = 'round'; ctx2.lineJoin = 'round';
+        ctx2.beginPath(); ctx2.moveTo(px, py); ctx2.lineTo(nx, ny); ctx2.stroke();
+        px = nx; py = ny;
+    }, { passive: false });
+
+    const endDraw = e => {
+        if(e && e.pointerId !== activePointerId) return;
+        activePointerId = null;
+        delete canvasEl.dataset.drawing;
+        ctx2.globalCompositeOperation='source-over';
+    };
+    canvasEl.addEventListener('pointerup',     endDraw);
+    canvasEl.addEventListener('pointercancel', endDraw);
+    return ctx2;
+}
+
+// ---- Setup dos 3 canvas ----
+ctx = setupDrawCanvas(cvs, 'colorPicker', 'token', 'brush-token');
+
+document.getElementById('importPng').onchange = e => {
+    const f=e.target.files[0]; if(!f)return;
+    const r=new FileReader();
+    r.onload=ev=>loadImgToCanvas('canvas', ev.target.result);
+    r.readAsDataURL(f); e.target.value='';
+};
+renderAllPalettes();
+
+// =====================================================================
+// ATRIBUTOS
+// =====================================================================
+function openCounterModal(){ document.getElementById('modal-counter').style.display='flex'; renderCounterList(); }
+function closeCounterModal(){ document.getElementById('modal-counter').style.display='none'; }
+
+function renderCounterList(){
+    if(!selectedToken) return;
+    const t = tokens[selectedToken.id], list = document.getElementById('counter-list');
+    list.innerHTML = '';
+    const counters = t.counters || [];
+    counters.forEach((c,i) => {
+        const isVisao = c.name === VISAO_ATTR;
+        const isProtected = c.protected || isVisao;
+        const hasMax = c.max !== Infinity && c.max !== undefined;
+        const row = document.createElement('div');
+        row.className = 'counter-row' + (isVisao ? ' visao-row' : '');
+
+        const step = isVisao ? 10 : 1;
+
+        const eyeHtml = !isProtected
+            ? `<button class="eye-btn" onclick="toggleAttrVis(${i})" title="Visível no mapa">${c.showOnToken?'👁️':'🕶️'}</button>`
+            : '';
+        const delHtml = !isProtected
+            ? `<button class="del-btn" onclick="delCounter(${i})">🗑️</button>`
+            : '';
+        const maxHtml = hasMax
+            ? `<span class="c-max"><button class="c-btn" onclick="modMax(${i},-1)">-</button>${c.max}<button class="c-btn" onclick="modMax(${i},1)">+</button></span>`
+            : '';
+        const moveHtml = !isProtected
+            ? `<div style="display:flex;flex-direction:column;gap:1px;">
+                <button class="c-btn" onclick="moveCounter(${i},-1)" style="font-size:7px;padding:1px 2px;line-height:1;" ${i<=1?'disabled':''}>▲</button>
+                <button class="c-btn" onclick="moveCounter(${i},1)" style="font-size:7px;padding:1px 2px;line-height:1;" ${i===counters.length-1?'disabled':''}>▼</button>
+               </div>`
+            : '';
+
+        row.innerHTML = `
+            ${moveHtml}
+            <span class="counter-name" title="${c.name}">${c.name}</span>
+            <button class="c-btn" onclick="modC(${i},-${step})">-</button>
+            <span class="counter-val">${c.cur}${hasMax?'/'+c.max:''}</span>
+            <button class="c-btn" onclick="modC(${i},${step})">+</button>
+            ${maxHtml}${eyeHtml}${delHtml}
+        `;
+        list.appendChild(row);
+    });
+}
+
+function moveCounter(i, dir){
+    if(!selectedToken) return;
+    const t = tokens[selectedToken.id];
+    const counters = t.counters;
+    const ni = i + dir;
+    if(ni < 1 || ni >= counters.length) return; // index 0 = Visão (protegido)
+    if(counters[ni] && (counters[ni].protected || counters[ni].name === VISAO_ATTR)) return;
+    [counters[i], counters[ni]] = [counters[ni], counters[i]];
+    renderCounterList(); updateTokenVisual(selectedToken.id); save();
+}
+
+function addCounter(){
+    if(!selectedToken) return;
+    const t = tokens[selectedToken.id]; if(!t.counters) t.counters=[];
+    const name = document.getElementById('newCName').value.trim()||'Attr';
+    if(name === VISAO_ATTR){ alert('Visão é um atributo reservado.'); return; }
+    const val = parseFloat(document.getElementById('newCMax').value)||0;
+    t.counters.push({name, cur:val, max:val, showOnToken:false});
+    document.getElementById('newCName').value=''; document.getElementById('newCMax').value='';
+    renderCounterList(); updateTokenVisual(selectedToken.id); save();
+}
+
+function modC(i, v){
+    if(!selectedToken) return;
+    const c = tokens[selectedToken.id].counters[i];
+    c.cur += v;
+    renderCounterList(); updateTokenVisual(selectedToken.id); scheduleFog(); save();
+}
+function modMax(i, v){
+    if(!selectedToken) return;
+    const c = tokens[selectedToken.id].counters[i];
+    c.max += v; if(c.cur > c.max) c.cur = c.max;
+    renderCounterList(); updateTokenVisual(selectedToken.id); save();
+}
+function delCounter(i){
+    if(!selectedToken) return;
+    const c = tokens[selectedToken.id].counters[i];
+    if(c && (c.protected || c.name === VISAO_ATTR)){ alert('Este atributo não pode ser removido.'); return; }
+    tokens[selectedToken.id].counters.splice(i,1);
+    renderCounterList(); updateTokenVisual(selectedToken.id); save();
+}
+function toggleAttrVis(i){
+    if(!selectedToken) return;
+    tokens[selectedToken.id].counters[i].showOnToken = !tokens[selectedToken.id].counters[i].showOnToken;
+    renderCounterList(); updateTokenVisual(selectedToken.id); save();
+}
+
+// =====================================================================
+// INVENTÁRIO
+// =====================================================================
+function openInventoryModal(){
+    if(!selectedToken) return;
+    if(!tokens[selectedToken.id].inventory) tokens[selectedToken.id].inventory=[];
+    backToInvNormal();
+    document.getElementById('modal-inventory').style.display='flex';
+    renderInventoryList();
+}
+function closeInventoryModal(){
+    document.getElementById('modal-inventory').style.display='none';
+    backToInvNormal();
+    closeLimboChoice();
+}
+
+function renderInventoryList(){
+    if(!selectedToken) return;
+    const t = tokens[selectedToken.id];
+    const list = document.getElementById('inventory-list');
+    list.innerHTML = '';
+    const inv = t.inventory || [];
+    inv.forEach((item,i) => {
+        const row = document.createElement('div');
+        row.className = 'counter-row';
+        row.style.cssText = 'border-left-color:#ff8c00; flex-direction:column; gap:4px;';
+        row.innerHTML = `
+            <div style="display:flex;align-items:center;gap:3px;width:100%;">
+                <div style="display:flex;flex-direction:column;gap:1px;margin-right:1px;">
+                    <button class="c-btn" onclick="moveInv(${i},-1)" style="font-size:8px;padding:1px 3px;line-height:1;" ${i===0?'disabled':''}>▲</button>
+                    <button class="c-btn" onclick="moveInv(${i},1)" style="font-size:8px;padding:1px 3px;line-height:1;" ${i===inv.length-1?'disabled':''}>▼</button>
+                </div>
+                <span class="counter-name" id="inv-name-${selectedToken.id}-${i}" title="${item.name}" style="max-width:none; white-space:normal; word-break:break-word; flex:1;">${item.name}</span>
+                <button class="c-btn" onclick="startEditInvName('${selectedToken.id}',${i})" title="Editar nome" style="font-size:10px;">✏️</button>
+                <button class="c-btn" onclick="modInv(${i},-1)">-</button>
+                <span class="counter-val" style="min-width:30px">${item.qty}</span>
+                <button class="c-btn" onclick="modInv(${i},1)">+</button>
+                <button class="del-btn" onclick="delInv(${i})">🗑️</button>
+            </div>
+        `;
+        list.appendChild(row);
+    });
+}
+
+function moveInv(i, dir){
+    if(!selectedToken) return;
+    const t = tokens[selectedToken.id];
+    const inv = t.inventory;
+    const ni = i + dir;
+    if(ni < 0 || ni >= inv.length) return;
+    [inv[i], inv[ni]] = [inv[ni], inv[i]];
+    renderInventoryList(); updateItemList(); save();
+}
+
+function startEditInvName(tokenId, itemIdx){
+    const nameEl = document.getElementById(`inv-name-${tokenId}-${itemIdx}`);
+    if(!nameEl) return;
+    const item = tokens[tokenId] && tokens[tokenId].inventory && tokens[tokenId].inventory[itemIdx];
+    if(!item) return;
+    const oldName = item.name;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.value = oldName;
+    input.className = 'item-edit-inline';
+    input.style.flex = '1';
+    const parent = nameEl.parentElement;
+    parent.replaceChild(input, nameEl);
+    input.focus(); input.select();
+    const commit = () => {
+        const newName = input.value.trim() || oldName;
+        item.name = newName;
+        save();
+        renderInventoryList();
+        updateItemList();
+    };
+    input.addEventListener('blur', commit);
+    input.addEventListener('keydown', e => {
+        if(e.key === 'Enter'){ e.preventDefault(); input.blur(); }
+        if(e.key === 'Escape'){ input.value = oldName; input.blur(); }
+    });
+}
+
+function addInventoryItem(){
+    if(!selectedToken) return;
+    const t = tokens[selectedToken.id];
+    if(!t.inventory) t.inventory=[];
+    const name = document.getElementById('newIName').value.trim();
+    if(!name) return;
+    const qty = parseInt(document.getElementById('newIQty').value)||1;
+    const existing = t.inventory.find(it => it.name.toLowerCase()===name.toLowerCase());
+    if(existing){ existing.qty += qty; }
+    else{ t.inventory.push({name, qty}); }
+    const ta = document.getElementById('newIName');
+    ta.value=''; ta.style.height='auto';
+    document.getElementById('newIQty').value='1';
+    renderInventoryList(); updateItemList(); save();
+}
+
+function modInv(i, v){
+    if(!selectedToken) return;
+    const t = tokens[selectedToken.id];
+    t.inventory[i].qty += v;
+    if(t.inventory[i].qty < 0) t.inventory[i].qty = 0;
+    renderInventoryList(); updateItemList(); save();
+}
+
+function delInv(i){
+    if(!selectedToken) return;
+    tokens[selectedToken.id].inventory.splice(i,1);
+    renderInventoryList(); updateItemList(); save();
+}
+
+// =====================================================================
+// LIMBO  (inventário compartilhado entre todos os tokens)
+// =====================================================================
+function toggleLimboChoice(){
+    const el = document.getElementById('limbo-choice');
+    el.style.display = el.style.display === 'flex' ? 'none' : 'flex';
+}
+function closeLimboChoice(){
+    document.getElementById('limbo-choice').style.display = 'none';
+}
+
+function backToInvNormal(){
+    document.getElementById('inv-normal-view').style.display  = 'block';
+    document.getElementById('inv-limbo-view').style.display   = 'none';
+    document.getElementById('inv-colocar-view').style.display = 'none';
+    closeLimboChoice();
+    renderInventoryList();
+}
+
+// — Retirar do Limbo —
+function openLimboRetirar(){
+    closeLimboChoice();
+    document.getElementById('inv-normal-view').style.display  = 'none';
+    document.getElementById('inv-colocar-view').style.display = 'none';
+    document.getElementById('inv-limbo-view').style.display   = 'block';
+    renderLimboList();
+}
+
+function renderLimboList(){
+    const list = document.getElementById('limbo-list');
+    list.innerHTML = '';
+    if(limbo.length === 0){
+        list.innerHTML = '<p style="color:#666;font-size:11px;text-align:center;">Limbo vazio.</p>';
+        return;
+    }
+    limbo.forEach((item, i) => {
+        const row = document.createElement('div');
+        row.className = 'limbo-item-row';
+        row.innerHTML = `
+            <span class="lname">${item.name}</span>
+            <span style="color:#cc8800;font-weight:bold;min-width:28px;text-align:center;">${item.qty}x</span>
+            <button class="c-btn" onclick="takeFromLimbo(${i})" style="background:#553300;border:1px solid #cc8800;">Pegar</button>
+        `;
+        list.appendChild(row);
+    });
+}
+
+function takeFromLimbo(i){
+    if(!selectedToken) return;
+    const item = limbo[i];
+    if(!item) return;
+    const t = tokens[selectedToken.id];
+    if(!t.inventory) t.inventory = [];
+    const existing = t.inventory.find(it => it.name.toLowerCase() === item.name.toLowerCase());
+    if(existing) existing.qty += item.qty;
+    else t.inventory.push({ name: item.name, qty: item.qty });
+    limbo.splice(i, 1);
+    renderLimboList();
+    updateItemList();
+    save();
+}
+
+// — Colocar no Limbo —
+function openLimboColocar(){
+    closeLimboChoice();
+    document.getElementById('inv-normal-view').style.display  = 'none';
+    document.getElementById('inv-limbo-view').style.display   = 'none';
+    document.getElementById('inv-colocar-view').style.display = 'block';
+    renderInvSelectList();
+}
+
+function renderInvSelectList(){
+    if(!selectedToken) return;
+    const t = tokens[selectedToken.id];
+    const list = document.getElementById('inv-select-list');
+    list.innerHTML = '';
+    if(!t.inventory || t.inventory.length === 0){
+        list.innerHTML = '<p style="color:#666;font-size:11px;text-align:center;">Inventário vazio.</p>';
+        return;
+    }
+    t.inventory.forEach((item, i) => {
+        const row = document.createElement('label');
+        row.className = 'inv-select-row';
+        row.innerHTML = `
+            <input type="checkbox" class="limbo-check" data-idx="${i}">
+            <span style="flex:1;word-break:break-word;">${item.name}</span>
+            <span style="color:#aaa;min-width:26px;text-align:right;">${item.qty}x</span>
+        `;
+        row.querySelector('input').onchange = e => {
+            row.classList.toggle('chosen', e.target.checked);
+        };
+        list.appendChild(row);
+    });
+}
+
+function confirmColocarLimbo(){
+    if(!selectedToken) return;
+    const t = tokens[selectedToken.id];
+    const checks = document.querySelectorAll('.limbo-check:checked');
+    if(checks.length === 0){ backToInvNormal(); return; }
+    // Coleta índices selecionados (de trás pra frente para não quebrar os índices ao remover)
+    const idxs = Array.from(checks).map(c => parseInt(c.dataset.idx)).sort((a,b) => b-a);
+    idxs.forEach(i => {
+        const item = t.inventory[i];
+        const existing = limbo.find(it => it.name.toLowerCase() === item.name.toLowerCase());
+        if(existing) existing.qty += item.qty;
+        else limbo.push({ name: item.name, qty: item.qty });
+        t.inventory.splice(i, 1);
+    });
+    save();
+    updateItemList();
+    backToInvNormal();
+}
+
+// =====================================================================
+// HABILIDADES
+// =====================================================================
+function openSkillsModal(){
+    if(!selectedToken) return;
+    // Garante skillDefs por token
+    if(!tokens[selectedToken.id].skillDefs) tokens[selectedToken.id].skillDefs = {};
+    document.getElementById('skill-form').style.display='none';
+    document.getElementById('modal-skills').style.display='flex';
+    renderSkillsList();
+}
+function closeSkillsModal(){
+    document.getElementById('modal-skills').style.display='none';
+    document.getElementById('skill-form').style.display='none';
+    cancelEditSkill();
+}
+function toggleSkillForm(){
+    const form = document.getElementById('skill-form');
+    const open = form.style.display === 'block';
+    form.style.display = open ? 'none' : 'block';
+    if(!open){ clearSkillCanvas(); document.getElementById('newSkillName').value=''; document.getElementById('newSkillSize').value=50; }
+}
+
+// ---- Setup canvas de habilidade (criação) ----
+function clearSkillCanvas(){ clearDrawCanvas('skill-canvas'); }
+skillCtx = setupDrawCanvas(skillCvs, 'skillColorPicker', 'skill', 'brush-skill');
+document.getElementById('importSkillPng').onchange = e => {
+    const f = e.target.files[0]; if(!f) return;
+    const r = new FileReader();
+    r.onload = ev => loadImgToCanvas('skill-canvas', ev.target.result);
+    r.readAsDataURL(f); e.target.value='';
+};
+
+function _getSkillDefs(){
+    if(!selectedToken) return {};
+    if(!tokens[selectedToken.id].skillDefs) tokens[selectedToken.id].skillDefs = {};
+    return tokens[selectedToken.id].skillDefs;
+}
+
+function addSkill(){
+    const name = document.getElementById('newSkillName').value.trim();
+    if(!name){ alert('Digite um nome para a habilidade.'); return; }
+    const size = parseInt(document.getElementById('newSkillSize').value) || 50;
+    const src = skillCvs.toDataURL();
+    const id = 'sk_' + Date.now();
+    _getSkillDefs()[id] = { id, name, src, size };
+    clearSkillCanvas();
+    document.getElementById('newSkillName').value='';
+    document.getElementById('newSkillSize').value=50;
+    renderSkillsList();
+    save();
+}
+
+function renderSkillsList(){
+    const list = document.getElementById('skills-list');
+    list.innerHTML = '';
+    const defs = Object.values(_getSkillDefs());
+    if(defs.length === 0){
+        list.innerHTML = '<p style="color:#666; font-size:11px; text-align:center;">Nenhuma habilidade criada.</p>';
+        return;
+    }
+    defs.forEach(sk => {
+        const row = document.createElement('div');
+        row.className = 'skill-item-row';
+        row.innerHTML = `
+            <img src="${sk.src}" width="36" height="36" title="${sk.name}">
+            <div class="skill-info">
+                <div class="sname">${sk.name}</div>
+                <div class="ssize">Tamanho: ${sk.size}px</div>
+            </div>
+            <button class="use-skill-btn" onclick="useSkill('${sk.id}')">▶ Usar</button>
+            <button class="del-btn" onclick="openEditSkill('${sk.id}')" style="font-size:14px;" title="Editar">✏️</button>
+            <button class="del-btn" onclick="deleteSkillDef('${sk.id}')" style="font-size:14px;">🗑️</button>
+        `;
+        list.appendChild(row);
+    });
+}
+
+function deleteSkillDef(skillId){
+    if(!confirm('Deletar esta habilidade?')) return;
+    delete _getSkillDefs()[skillId];
+    renderSkillsList(); save();
+}
+
+// ---- Edição de habilidade ----
+let _editingSkillId = null;
+// Setup canvas de edição de habilidade (lazy, feito na primeira abertura)
+let _skillEditSetup = false;
+function _initSkillEditCanvas(){
+    if(_skillEditSetup) return;
+    _skillEditSetup = true;
+    skillEditCvs = document.getElementById('skill-edit-canvas');
+    skillEditCtx = setupDrawCanvas(skillEditCvs, 'skillEditColorPicker', 'skilledit', 'brush-skilledit');
+    document.getElementById('importSkillEditPng').onchange = e => {
+        const f = e.target.files[0]; if(!f) return;
+        const r = new FileReader();
+        r.onload = ev => loadImgToCanvas('skill-edit-canvas', ev.target.result);
+        r.readAsDataURL(f); e.target.value='';
+    };
+}
+
+function clearSkillEditCanvas(){ clearDrawCanvas('skill-edit-canvas'); }
+
+function openEditSkill(skillId){
+    _initSkillEditCanvas();
+    const sk = _getSkillDefs()[skillId];
+    if(!sk) return;
+    _editingSkillId = skillId;
+    document.getElementById('editSkillName').value = sk.name;
+    document.getElementById('editSkillSize').value = sk.size;
+    clearSkillEditCanvas();
+    loadImgToCanvas('skill-edit-canvas', sk.src);
+    // Fecha form de criação e mostra form de edição
+    document.getElementById('skill-form').style.display = 'none';
+    document.getElementById('skill-edit-form').style.display = 'block';
+    // Scroll para o formulário
+    document.getElementById('skill-edit-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function cancelEditSkill(){
+    _editingSkillId = null;
+    document.getElementById('skill-edit-form').style.display = 'none';
+}
+
+function saveEditSkill(){
+    if(!_editingSkillId) return;
+    const name = document.getElementById('editSkillName').value.trim();
+    if(!name){ alert('Digite um nome.'); return; }
+    const size = parseInt(document.getElementById('editSkillSize').value) || 50;
+    const src  = skillEditCvs.toDataURL();
+    const defs = _getSkillDefs();
+    defs[_editingSkillId] = { ...defs[_editingSkillId], name, size, src };
+    cancelEditSkill();
+    renderSkillsList();
+    save();
+}
+
+// Usa habilidade: coloca ícone DESLOCADO do token (não em cima)
+function useSkill(skillId){
+    const sk = _getSkillDefs()[skillId];
+    if(!sk) return;
+
+    let wx, wy, tokenSize = 60;
+    if(selectedToken && tokens[selectedToken.id]){
+        const t = tokens[selectedToken.id];
+        tokenSize = t.size || 60;
+        wx = t.x;
+        wy = t.y;
+    } else {
+        wx = (window.innerWidth/2 - state.x) / state.scale;
+        wy = (window.innerHeight/2 - state.y) / state.scale;
+    }
+
+    const instanceId = 'ski_' + Date.now();
+    placeSkillInstance(instanceId, sk, wx, wy, tokenSize);
+    closeSkillsModal();
+}
+
+// Tamanho base de referência para calcular proporção
+const SKILL_BASE_TOKEN_SIZE = 50;
+
+function placeSkillInstance(instanceId, sk, wx, wy, tokenSize){
+    if(!sk) return;
+
+    // Proporção: se o token é maior/menor que o padrão, escala a habilidade
+    const tSize = tokenSize || SKILL_BASE_TOKEN_SIZE;
+    const scaleFactor = tSize / SKILL_BASE_TOKEN_SIZE;
+    const displaySize = Math.round(sk.size * scaleFactor);
+
+    const el = document.createElement('div');
+    el.className = 'skill-instance';
+    el.id = instanceId;
+    el.style.left = wx + 'px';
+    el.style.top  = wy + 'px';
+    el.style.position = 'absolute';
+
+    el.innerHTML = `
+        <button class="skill-del" onclick="removeSkillInstance('${instanceId}')">✕</button>
+        <img src="${sk.src}" width="${displaySize}" height="${displaySize}" alt="${sk.name}">
+        <span class="skill-label">${sk.name}</span>
+    `;
+
+    // Drag da instância de habilidade
+    el.onpointerdown = e => {
+        if(e.target.classList.contains('skill-del')) return; // deixa o botão X funcionar
+        e.stopPropagation();
+        e.preventDefault();
+        let sx = e.clientX, sy = e.clientY;
+        const inst = skillInstances[instanceId];
+
+        const move = m => {
+            const dx = (m.clientX - sx) / state.scale;
+            const dy = (m.clientY - sy) / state.scale;
+            inst.wx += dx; inst.wy += dy;
+            el.style.left = inst.wx + 'px';
+            el.style.top  = inst.wy + 'px';
+            sx = m.clientX; sy = m.clientY;
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', () => {
+            window.removeEventListener('pointermove', move);
+        }, {once:true});
+    };
+
+    world.appendChild(el);
+    skillInstances[instanceId] = { sk, wx, wy, el };
+}
+
+function removeSkillInstance(instanceId){
+    const inst = skillInstances[instanceId];
+    if(inst && inst.el) inst.el.remove();
+    delete skillInstances[instanceId];
+}
+
+// =====================================================================
+// MAPAS
+// =====================================================================
+function renderAllMaps(){
+    document.querySelectorAll('.map-layer').forEach(el => {
+        if(!mapLayers[el.dataset.id]) el.remove();
+    });
+
+    const keys = Object.keys(mapLayers);
+    keys.forEach(id => {
+        const m = mapLayers[id];
+        let img = document.querySelector(`.map-layer[data-id="${id}"]`);
+
+        if(!img){
+            img = document.createElement('img');
+            img.src = m.src;
+            img.className = 'map-layer';
+            img.dataset.id = id;
+            world.prepend(img);
+        }
+
+        // Sempre re-atribui o handler com base no estado atual de bloqueio
+        if(!m.locked){
+            img.onpointerdown = e => {
+                if(pointers.length > 1) return;
+                e.stopPropagation(); isDragging = true;
+                let sx = e.clientX, sy = e.clientY;
+                const mv = me => {
+                    const dx = (me.clientX - sx) / state.scale;
+                    const dy = (me.clientY - sy) / state.scale;
+                    if(Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) m._snapped = false;
+                    m.x += dx; m.y += dy;
+                    img.style.left = m.x + 'px'; img.style.top = m.y + 'px';
+                    sx = me.clientX; sy = me.clientY;
+                };
+                window.addEventListener('pointermove', mv);
+                window.addEventListener('pointerup', () => {
+                    isDragging = false;
+                    window.removeEventListener('pointermove', mv);
+                    save();
+                }, {once: true});
+            };
+        } else {
+            img.onpointerdown = null;
+        }
+
+        img.style.cssText = `left:${m.x}px;top:${m.y}px;width:${m.w}px;`
+            + `pointer-events:${m.locked ? 'none' : 'auto'};`
+            + `transform:rotate(${m.rotation || 0}deg);`
+            + `border:${m.locked ? 'none' : '2px dashed rgba(0,255,0,0.4)'};`
+            + `display:${m.hidden ? 'none' : 'block'};`;
+    });
+
+    updateMapUI();
+}
+
+// Fila de mapas pendentes de nomeação
+let _mapQueue = [], _mapQueueIdx = 0;
+
+document.getElementById('mapInput').onchange = e => {
+    const files = Array.from(e.target.files); if(!files.length)return;
+    e.target.value = '';
+    _mapQueue = []; _mapQueueIdx = 0;
+    let pending = files.length;
+    files.forEach((f, i) => {
+        const reader = new FileReader();
+        reader.onload = ev => {
+            _mapQueue.push({ src: ev.target.result, defaultName: f.name.replace(/\.[^.]+$/, ''), index: i });
+            pending--;
+            if(pending === 0){
+                _mapQueue.sort((a,b) => a.index - b.index);
+                _showNextMapNameModal();
+            }
+        };
+        reader.readAsDataURL(f);
+    });
+};
+
+function _showNextMapNameModal(){
+    if(_mapQueueIdx >= _mapQueue.length){ renderAllMaps(); save(); return; }
+    const item = _mapQueue[_mapQueueIdx];
+    const total = _mapQueue.length;
+    document.getElementById('map-name-counter').textContent = total > 1 ? `Mapa ${_mapQueueIdx+1} de ${total}` : '';
+    document.getElementById('map-name-preview').src = item.src;
+    const inp = document.getElementById('map-name-input');
+    inp.value = item.defaultName;
+    document.getElementById('modal-map-name').style.display = 'flex';
+    setTimeout(() => { inp.focus(); inp.select(); }, 80);
+}
+
+function _addCurrentMap(name){
+    const item = _mapQueue[_mapQueueIdx];
+    const id = 'map_' + Date.now() + '_' + _mapQueueIdx;
+    const sx = (window.innerWidth/2 - state.x) / state.scale;
+    const sy = (window.innerHeight/2 - state.y) / state.scale;
+    const off = _mapQueueIdx * 20;
+    mapLayers[id] = {id, name: name || item.defaultName, src: item.src, x:sx-400+off, y:sy-300+off, w:800, locked:false, hidden:false, rotation:0, nameProtected:false};
+    _mapQueueIdx++;
+}
+
+function confirmMapName(){
+    const name = document.getElementById('map-name-input').value.trim();
+    _addCurrentMap(name);
+    document.getElementById('modal-map-name').style.display = 'none';
+    _showNextMapNameModal();
+}
+
+function skipMapName(){
+    _addCurrentMap('');
+    document.getElementById('modal-map-name').style.display = 'none';
+    _showNextMapNameModal();
+}
+
+document.getElementById('map-name-input').addEventListener('keydown', e => {
+    if(e.key === 'Enter') confirmMapName();
+});
+
+function updateMapUI(){
+    const p=document.getElementById('map-manager-panel');
+    p.innerHTML="<h4 style='margin:0 0 8px'>Camadas (Mapas)</h4>";
+    const arr=Object.values(mapLayers);
+    arr.forEach((m,i)=>{
+        const d=document.createElement('div'); d.className='map-layer-item';
+        const isProt=m.nameProtected?'active':''; const lock=m.locked?'background:#28a745;':'background:#555;';
+        d.innerHTML=`
+            <div class="item-header">
+                <span class="item-name" id="map-label-${m.id}" title="${m.name||'Mapa'}">${m.name||'Mapa '+(i+1)}</span>
+                <div class="item-controls">
+                    <button class="btn-secure ${isProt}" id="prot-map-${m.id}" onclick="toggleMapNameProtection('${m.id}')" title="Ocultar no Nevoeiro">🛡️</button>
+                    <button onclick="focusMap('${m.id}')" title="Centralizar">🎯</button>
+                    <button onclick="renameMap('${m.id}')" title="Renomear">✏️</button>
+                </div>
+            </div>
+            <div class="item-controls" style="width:100%;justify-content:space-between;">
+                <button onclick="moveMap('${m.id}',-1)" style="flex:1" ${i===0?'disabled':''}>▲</button>
+                <button onclick="moveMap('${m.id}',1)"  style="flex:1" ${i===arr.length-1?'disabled':''}>▼</button>
+                <button onclick="resizeMapManual('${m.id}',0.9)" style="flex:1">-</button>
+                <button onclick="resizeMapManual('${m.id}',1.1)" style="flex:1">+</button>
+                <button onclick="tM('${m.id}','locked')" style="${lock}flex:1;">${m.locked?'🔒':'🔓'}</button>
+                <button onclick="tM('${m.id}','hidden')" style="flex:1;">${m.hidden?'🕶️':'👁️'}</button>
+                <button onclick="dM('${m.id}')" class="btn-red" style="flex:0.5;">🗑️</button>
+            </div>`;
+        p.appendChild(d);
+    });
+}
+
+window.tM = (id,p) => { mapLayers[id][p]=!mapLayers[id][p]; renderAllMaps(); save(); };
+window.dM = id => { delete mapLayers[id]; renderAllMaps(); save(); };
+window.renameMap = id => { const n=prompt('Nome:',mapLayers[id].name||'Mapa'); if(n!==null){mapLayers[id].name=n.trim()||mapLayers[id].name; updateMapUI(); save();} };
+window.moveMap = (id,dir) => {
+    const keys=Object.keys(mapLayers), idx=keys.indexOf(id), ni=idx+dir;
+    if(ni>=0&&ni<keys.length){
+        const e=Object.entries(mapLayers), t=e.splice(idx,1)[0];
+        e.splice(ni,0,t); mapLayers=Object.fromEntries(e); renderAllMaps(); save();
+    }
+};
+window.resizeMapManual = (id,f) => {
+    const m=mapLayers[id]; if(!m)return;
+    m.w=Math.max(50,m.w*f);
+    const img=document.querySelector(`.map-layer[data-id="${id}"]`);
+    if(img) img.style.width=m.w+'px'; save();
+};
+window.focusMap = id => {
+    const m=mapLayers[id]; if(!m)return;
+    const rx=window.innerWidth/m.w, ry=window.innerHeight/(m.h||m.w*0.75);
+    state.scale=Math.max(rx,ry);
+    state.x=(window.innerWidth/2)-(m.x+m.w/2)*state.scale;
+    state.y=(window.innerHeight/2)-(m.y+(m.h||m.w*0.75)/2)*state.scale;
+    updateTransform(); save();
+};
+
+// =====================================================================
+// PROTEÇÃO DE NOME (MAPAS)
+// =====================================================================
+window.toggleMapNameProtection = id => {
+    mapLayers[id].nameProtected = !mapLayers[id].nameProtected;
+    document.getElementById(`prot-map-${id}`)?.classList.toggle('active', mapLayers[id].nameProtected);
+    applyMapNameVisibility(); save();
+};
+window.applyMapNameVisibility = () => {
+    const blur = document.getElementById('private-curtain').style.display==='flex';
+    Object.values(mapLayers).forEach(m => {
+        const l=document.getElementById(`map-label-${m.id}`);
+        if(l) l.style.opacity=(blur&&m.nameProtected)?'0':'1';
+    });
+};
+
+// =====================================================================
+// NEVOEIRO (MODO PRIVADO)
+// =====================================================================
+const curtain=document.getElementById('private-curtain'), lockBtn=document.getElementById('btn-private-mode');
+lockBtn.onclick = e => {
+    e.stopPropagation();
+    const on = curtain.style.display==='flex';
+    curtain.style.display = on ? 'none' : 'flex';
+    lockBtn.style.background = on ? '#444' : '#00d9ff';
+    lockBtn.style.boxShadow = on ? 'none' : '0 0 10px #00d9ff';
+    Object.keys(tokens).forEach(id => {
+        const el=document.getElementById(id); if(!el)return;
+        if(!on && tokens[id].nameProtected) el.classList.add('hide-name');
+        else el.classList.remove('hide-name');
+    });
+    applyMapNameVisibility();
+};
+
+// =====================================================================
+// LISTA GLOBAL DE ITENS
+// =====================================================================
+function updateItemList(){
+    const p = document.getElementById('item-list-panel');
+    if(!p || p.style.display !== 'block') return;
+
+    const cX = (window.innerWidth/2 - state.x) / state.scale;
+    const cY = (window.innerHeight/2 - state.y) / state.scale;
+
+    // Coleta todos os itens com referência ao token dono, ordenados por proximidade do ícone à câmera
+    const allItems = [];
+    Object.values(tokens).forEach(t => {
+        if(!t.inventory || t.inventory.length === 0) return;
+        const dist = Math.hypot(t.x - cX, t.y - cY);
+        t.inventory.forEach((item, i) => {
+            allItems.push({ item, itemIdx: i, token: t, dist });
+        });
+    });
+    // Ordena por distância do ícone (herda do token)
+    allItems.sort((a, b) => a.dist - b.dist);
+
+    p.innerHTML = "<h4 style='margin:0 0 8px'>🎒 Itens</h4>";
+
+    if(allItems.length === 0){
+        p.innerHTML += '<p style="color:#666;font-size:11px;text-align:center;margin-top:8px">Nenhum item nos inventários.</p>';
+        return;
+    }
+
+    let lastTokenId = null;
+    allItems.forEach((entry, idx) => {
+        const { item, itemIdx, token, dist } = entry;
+        const isFirst = idx === 0 && allItems.length > 1;
+
+        // Cabeçalho de seção por token (agrupado)
+        if(token.id !== lastTokenId){
+            lastTokenId = token.id;
+            const sec = document.createElement('div');
+            sec.className = 'item-list-section-header';
+            sec.textContent = token.name;
+            p.appendChild(sec);
+        }
+
+        const row = document.createElement('div');
+        row.className = 'item-list-row' + (isFirst ? ' near' : '');
+
+        const nameSpanId = `item-list-name-${token.id}-${itemIdx}`;
+
+        row.innerHTML = `
+            <div style="display:flex;align-items:center;gap:3px;width:100%;flex-wrap:wrap;">
+                <span class="iname" id="${nameSpanId}">${item.name}</span>
+                <span class="iqty">${item.qty}x</span>
+                <button class="c-btn" onclick="startEditItemListName('${token.id}',${itemIdx})" title="Editar nome" style="font-size:10px;padding:1px 4px;">✏️</button>
+                <button class="c-btn" onclick="teleportToTokenAndOpenInventory('${token.id}')" title="Ir ao ícone e abrir inventário" style="font-size:10px;padding:1px 4px;">📍</button>
+            </div>
+        `;
+        p.appendChild(row);
+    });
+}
+
+function startEditItemListName(tokenId, itemIdx){
+    const nameEl = document.getElementById(`item-list-name-${tokenId}-${itemIdx}`);
+    if(!nameEl) return;
+    const token = tokens[tokenId];
+    if(!token || !token.inventory || !token.inventory[itemIdx]) return;
+    const item = token.inventory[itemIdx];
+    const oldName = item.name;
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.value = oldName;
+    input.className = 'item-edit-inline';
+    input.style.flex = '1';
+    nameEl.parentElement.replaceChild(input, nameEl);
+    input.focus(); input.select();
+
+    const commit = () => {
+        const newName = input.value.trim() || oldName;
+        item.name = newName;
+        save();
+        updateItemList();
+        if(selectedToken && selectedToken.id === tokenId) renderInventoryList();
+    };
+    input.addEventListener('blur', commit);
+    input.addEventListener('keydown', e => {
+        if(e.key === 'Enter'){ e.preventDefault(); input.blur(); }
+        if(e.key === 'Escape'){ input.value = oldName; input.blur(); }
+    });
+}
+
+function teleportToTokenAndOpenInventory(tokenId){
+    const t = tokens[tokenId];
+    if(!t) return;
+
+    // Teleporta a câmera para centralizar no token
+    state.x = window.innerWidth/2 - t.x * state.scale;
+    state.y = window.innerHeight/2 - t.y * state.scale;
+    updateTransform();
+    scheduleFog();
+    save();
+
+    // Seleciona o token
+    const el = document.getElementById(tokenId);
+    if(el){
+        if(selectedToken) selectedToken.classList.remove('selected');
+        selectedToken = el;
+        el.classList.add('selected');
+        document.getElementById('tool-bar').style.display = 'flex';
+        document.getElementById('fix-btn').innerHTML = t.fixed ? '🔓' : '📌';
+        updateSiblingBar();
+    }
+
+    // Abre o modal de inventário automaticamente
+    if(!t.inventory) t.inventory = [];
+    backToInvNormal();
+    document.getElementById('modal-inventory').style.display = 'flex';
+    renderInventoryList();
+}
+
+// =====================================================================
+// LISTA DE PERSONAGENS
+// =====================================================================
+function updateCharList(cX, cY){
+    const p=document.getElementById('char-list-panel');
+    if(cX===undefined){ cX=(window.innerWidth/2-state.x)/state.scale; cY=(window.innerHeight/2-state.y)/state.scale; }
+    const sorted=Object.values(tokens).sort((a,b)=>Math.hypot(a.x-cX,a.y-cY)-Math.hypot(b.x-cX,b.y-cY));
+    p.innerHTML="<h4 style='margin:0 0 8px'>Personagens</h4>";
+    sorted.forEach((t,i)=>{
+        const d=document.createElement('div'); d.className='char-item'+(i===0&&sorted.length>1?' near':'');
+        d.innerHTML=`<div class="item-header"><span class="item-name" title="${t.name}">${t.name}${t.hidden?' (O)':''}</span><div class="item-controls">
+            <button onclick="editToken('${t.id}')" title="Editar nome">✏️</button>
+            <button onclick="teleport('${t.id}')" title="Ir até">📍</button>
+            <button onclick="tV('${t.id}')" title="Ocultar/Mostrar">${t.hidden?'🗨️':'👁️'}</button>
+        </div></div>`;
+        p.appendChild(d);
+    });
+}
+function togglePanel(id){
+    const p=document.getElementById(id);
+    const o=p.style.display==='block';
+    p.style.display=o?'none':'block';
+    if(!o&&id==='char-list-panel') updateCharList();
+    if(!o&&id==='item-list-panel') updateItemList();
+    if(!o&&id==='map-manager-panel') updateMapUI();
+}
+
+// =====================================================================
+// IMPORTAÇÃO DE SESSÃO (JSON)
+// =====================================================================
+function toggleImportPanel(){
+    const panel = document.getElementById('import-panel');
+    const open = panel.style.display === 'flex';
+    panel.style.display = open ? 'none' : 'flex';
+    if(!open) document.getElementById('import-status').textContent = '';
+}
+
+document.getElementById('import-json-input').addEventListener('change', function(e){
+    const file = e.target.files[0];
+    if(!file) return;
+    const statusEl = document.getElementById('import-status');
+    statusEl.style.color = '#aaa';
+    statusEl.textContent = 'Lendo arquivo...';
+
+    const reader = new FileReader();
+    reader.onload = async ev => {
+        try {
+            const data = JSON.parse(ev.target.result);
+            const result = await importSession(data);
+            statusEl.style.color = '#00ff00';
+            statusEl.textContent = `✔ ${result.tokens} personagens, ${result.maps} mapas importados!`;
+            setTimeout(() => toggleImportPanel(), 2500);
+        } catch(err) {
+            statusEl.style.color = '#dc3545';
+            statusEl.textContent = '✘ ' + (err.message || 'JSON inválido ou formato não reconhecido.');
+        }
+        e.target.value = '';
+    };
+    reader.readAsText(file);
+});
+
+async function importSession(data){
+    // ── Extrai dados do IDB ──────────────────────────────────────────
+    // Formato exportado: { exportadoEm, localStorage, indexedDB }
+    // indexedDB: { VTT_SUPREME_DB: { main: [ {tokens,mapLayers,...} ] }, ... }
+    let idbData = null;
+    if(data.indexedDB){
+        const dbOrder = ['VTT_SUPREME_DB_v2','VTT_SUPREME_DB','VTT_FINAL_DB','VTT_DB_PRO'];
+        for(const dbName of dbOrder){
+            const dbContent = data.indexedDB[dbName];
+            if(!dbContent) continue;
+
+            // Tenta extrair o dado da sessão em vários formatos possíveis:
+            const candidates = [];
+
+            if(Array.isArray(dbContent)){
+                // Formato: DB = [ dadosSessão ]
+                candidates.push(dbContent[0]);
+            } else if(typeof dbContent === 'object'){
+                // Formato: DB = { main: [ dadosSessão ] }  ← mais provável
+                Object.values(dbContent).forEach(storeVal => {
+                    if(Array.isArray(storeVal)){
+                        storeVal.forEach(item => {
+                            // item pode ser { key, value } ou o dado direto
+                            candidates.push(item?.value ?? item);
+                        });
+                    } else {
+                        candidates.push(storeVal?.value ?? storeVal);
+                    }
+                });
+                // Também tenta o próprio dbContent direto
+                candidates.push(dbContent);
+            }
+
+            for(const c of candidates){
+                if(c && typeof c === 'object' && (c.tokens || c.mapLayers)){
+                    idbData = c;
+                    break;
+                }
+            }
+            if(idbData) break;
+        }
+    }
+
+    // ── Extrai dados do localStorage ─────────────────────────────────
+    // localStorage: { "VTT_QUICK_v2": "{...json stringificado...}", ... }
+    let lsData = null;
+    if(data.localStorage){
+        const lsRaw = data.localStorage[LS_KEY];
+        if(lsRaw){
+            try { lsData = typeof lsRaw === 'string' ? JSON.parse(lsRaw) : lsRaw; } catch(_){}
+        }
+    }
+
+    // ── Formatos diretos (compatibilidade retroativa) ─────────────────
+    const hasDirectIDB = data.tokens !== undefined || data.mapLayers !== undefined;
+    const hasDirectLS  = data.tLight !== undefined || data.mLight    !== undefined;
+
+    if(!idbData && !lsData && !hasDirectIDB && !hasDirectLS)
+        throw new Error('Formato não reconhecido');
+
+    // ── Limpa estado atual ───────────────────────────────────────────
+    document.querySelectorAll('.token-container').forEach(el => el.remove());
+    document.querySelectorAll('.map-layer').forEach(el => el.remove());
+    tokens = {}; mapLayers = {}; groups = {}; limbo = [];
+
+    // ── Aplica IDB (tem imagens completas — prioridade máxima) ────────
+    const src = idbData || (hasDirectIDB ? data : null);
+    if(src){
+        tokens    = src.tokens    || {};
+        mapLayers = src.mapLayers || {};
+        groups    = src.groups    || {};
+        state     = src.state     || state;
+        limbo     = src.limbo     || [];
+    }
+
+    // ── Aplica LS por cima (atualiza counters, inventory, etc.) ───────
+    const ls = lsData || (hasDirectLS ? data : null);
+    if(ls){
+        if(ls.state)  state  = ls.state;
+        if(ls.groups) groups = ls.groups;
+        if(ls.limbo)  limbo  = ls.limbo;
+        if(ls.tLight){
+            Object.entries(ls.tLight).forEach(([id, light]) => {
+                const { skillDefs, ...rest } = light;
+                if(tokens[id]) tokens[id] = { ...tokens[id], ...rest };
+                else tokens[id] = rest;
+            });
+        }
+        if(ls.mLight){
+            Object.entries(ls.mLight).forEach(([id, light]) => {
+                if(mapLayers[id]) mapLayers[id] = { ...mapLayers[id], ...light };
+                else mapLayers[id] = light;
+            });
+        }
+    }
+
+    // ── Diagnóstico antes de renderizar ──────────────────────────────
+    const tokenCount = Object.keys(tokens).length;
+    const mapCount   = Object.keys(mapLayers).length;
+    if(tokenCount === 0 && mapCount === 0)
+        throw new Error(`Nenhum dado encontrado. Verifique se o arquivo é do VTT_SUPREME_DB correto.`);
+
+    // ── Renderiza ────────────────────────────────────────────────────
+    Object.keys(tokens).forEach(id => {
+        if(!tokens[id].inventory) tokens[id].inventory = [];
+        ensureVisao(tokens[id]);
+        if(tokens[id].src) renderToken(id, tokens[id]);
+    });
+    renderAllMaps();
+    updateTransform();
+    updateCharList();
+    updateMapUI();
+
+    // ── Persiste ─────────────────────────────────────────────────────
+    await _idbSave();
+    saveQuick();
+    _setInd('saved');
+
+    return { tokens: tokenCount, maps: mapCount };
+}
+
+// =====================================================================
+// BULK ADD (itens / atributos em lote)
+// =====================================================================
+let _bulkAddMode = null; // 'items' ou 'attrs'
+
+function openBulkAddItems(){
+    _bulkAddMode = 'items';
+    document.getElementById('bulk-add-title').textContent = '➕ Adicionar vários itens';
+    document.getElementById('bulk-add-text').value = '';
+    document.getElementById('bulk-add-text').placeholder = 'Ex: Espada 2, Escudo 1, Poção de vida 3';
+    document.getElementById('modal-bulk-add').style.display = 'flex';
+    setTimeout(() => document.getElementById('bulk-add-text').focus(), 80);
+}
+
+function openBulkAddAttrs(){
+    _bulkAddMode = 'attrs';
+    document.getElementById('bulk-add-title').textContent = '➕ Adicionar vários atributos';
+    document.getElementById('bulk-add-text').value = '';
+    document.getElementById('bulk-add-text').placeholder = 'Ex: HP 100, Mana 50, Stamina 80';
+    document.getElementById('modal-bulk-add').style.display = 'flex';
+    setTimeout(() => document.getElementById('bulk-add-text').focus(), 80);
+}
+
+function closeBulkAdd(){
+    document.getElementById('modal-bulk-add').style.display = 'none';
+    _bulkAddMode = null;
+}
+
+function confirmBulkAdd(){
+    if(!selectedToken) return closeBulkAdd();
+    const raw = document.getElementById('bulk-add-text').value.trim();
+    if(!raw) return closeBulkAdd();
+
+    // Parseia: "nome quantidade, nome quantidade"
+    // O número vai ser o ÚLTIMO token numérico do grupo antes da vírgula
+    const entries = raw.split(',').map(s => s.trim()).filter(Boolean);
+    const parsed = [];
+    for(const entry of entries){
+        const parts = entry.trim().split(/\s+/);
+        // Última parte pode ser número
+        const last = parts[parts.length - 1];
+        const qty = parseInt(last);
+        let name, amount;
+        if(!isNaN(qty) && parts.length > 1){
+            name = parts.slice(0, -1).join(' ');
+            amount = qty;
+        } else {
+            name = parts.join(' ');
+            amount = 1;
+        }
+        if(name) parsed.push({ name, amount });
+    }
+
+    const t = tokens[selectedToken.id];
+    if(_bulkAddMode === 'items'){
+        if(!t.inventory) t.inventory = [];
+        parsed.forEach(({name, amount}) => {
+            const existing = t.inventory.find(it => it.name.toLowerCase() === name.toLowerCase());
+            if(existing) existing.qty += amount;
+            else t.inventory.push({ name, qty: amount });
+        });
+        closeBulkAdd();
+        renderInventoryList(); updateItemList();
+    } else if(_bulkAddMode === 'attrs'){
+        if(!t.counters) t.counters = [];
+        parsed.forEach(({name, amount}) => {
+            if(name === VISAO_ATTR) return;
+            const existing = t.counters.find(c => c.name.toLowerCase() === name.toLowerCase());
+            if(existing){ existing.cur = amount; existing.max = amount; }
+            else t.counters.push({ name, cur: amount, max: amount, showOnToken: false });
+        });
+        closeBulkAdd();
+        renderCounterList(); updateTokenVisual(selectedToken.id);
+    }
+    save();
+}
+
+// =====================================================================
+// SISTEMA DE PORTAIS
+// =====================================================================
+let portals = {};       // { portalId: { id, pairId, color, wx, wy, el } }
+let _selectedPortal = null;
+
+// Paleta de cores para pares de portais
+const PORTAL_COLORS = [
+    '#ff4499','#44aaff','#44ff99','#ffaa00','#aa44ff',
+    '#ff6644','#00ccff','#88ff00','#ff00aa','#00ffcc'
+];
+let _portalColorIdx = 0;
+function _nextPortalColor(){
+    const c = PORTAL_COLORS[_portalColorIdx % PORTAL_COLORS.length];
+    _portalColorIdx++;
+    return c;
+}
+
+// Portal aguardando par
+let _pendingPortal = null;
+
+function createPortal(){
+    const wx = (window.innerWidth/2 - state.x) / state.scale;
+    const wy = (window.innerHeight/2 - state.y) / state.scale;
+    const portalId = 'portal_' + Date.now();
+
+    if(_pendingPortal && portals[_pendingPortal]){
+        // Segundo portal: conecta ao pendente com a mesma cor
+        const color = portals[_pendingPortal].color;
+        const size  = portals[_pendingPortal].size || 48;
+        portals[portalId] = { id: portalId, pairId: _pendingPortal, color, size, wx, wy, el: null };
+        portals[_pendingPortal].pairId = portalId;
+        _renderPortal(portalId);
+        _renderPortal(_pendingPortal);
+        _pendingPortal = null;
+    } else {
+        // Primeiro portal: fica aguardando
+        const color = _nextPortalColor();
+        portals[portalId] = { id: portalId, pairId: null, color, size: 48, wx, wy, el: null };
+        _renderPortal(portalId);
+        _pendingPortal = portalId;
+    }
+}
+
+function resizeSelectedPortal(factor){
+    if(!_selectedPortal || !portals[_selectedPortal]) return;
+    const p = portals[_selectedPortal];
+    p.size = Math.max(16, Math.round((p.size || 48) * factor));
+    _renderPortal(p.id);
+    _selectedPortal = p.id;
+    document.getElementById('portal-bar').style.display = 'flex';
+    _syncFixBtn();
+}
+
+let _portalCamOnly = false; // false = câmera+ícone, true = só ícone (sem câmera)
+function togglePortalCamMode(){
+    _portalCamOnly = !_portalCamOnly;
+    const btn = document.getElementById('portal-cam-toggle');
+    if(_portalCamOnly){
+        btn.textContent = '🎯 só ícone';
+        btn.style.background = '#3a1a00';
+        btn.style.borderColor = '#ff8c00';
+        btn.style.color = '#ffcc88';
+    } else {
+        btn.textContent = '📷+🎯';
+        btn.style.background = '#1a3a55';
+        btn.style.borderColor = '#44aaff';
+        btn.style.color = '#88ccff';
+    }
+}
+
+function _renderPortal(portalId){
+    const p = portals[portalId];
+    if(!p) return;
+
+    // Remove elemento antigo se existir
+    if(p.el) p.el.remove();
+
+    const el = document.createElement('div');
+    el.className = 'portal-instance';
+    el.id = portalId;
+    el.style.left = p.wx + 'px';
+    el.style.top  = p.wy + 'px';
+    el.style.position = 'absolute';
+
+    // Tamanho visual
+    const size = p.size || 48;
+    const hexColor = p.color;
+
+    // Converte hex para rgba com transparência
+    const r = parseInt(hexColor.slice(1,3),16);
+    const g = parseInt(hexColor.slice(3,5),16);
+    const b = parseInt(hexColor.slice(5,7),16);
+
+    // Fixado = 3× mais transparente
+    const alphaFill   = p.fixed ? 0.35/3 : 0.35;
+    const alphaBorder = p.fixed ? 0.8/3  : 0.8;
+    const alphaGlow   = p.fixed ? 0.6/3  : 0.6;
+
+    const bgColor     = `rgba(${r},${g},${b},${alphaFill.toFixed(3)})`;
+    const borderColor = `rgba(${r},${g},${b},${alphaBorder.toFixed(3)})`;
+    const glowColor   = `rgba(${r},${g},${b},${alphaGlow.toFixed(3)})`;
+
+    const isPaired = !!p.pairId;
+
+    // Z-index: fixado = 2 (acima do mapa, abaixo de tokens/ícones); livre = 750
+    el.style.zIndex = p.fixed ? '2' : '750';
+
+    el.innerHTML = `
+        <div class="portal-inner" style="
+            width:${size}px; height:${size}px;
+            background:${bgColor};
+            border: 2px solid ${borderColor};
+            box-shadow: 0 0 12px ${glowColor}, inset 0 0 8px ${bgColor};
+            ${!isPaired ? 'animation: portalPulse 1.2s ease-in-out infinite;' : ''}
+        "></div>
+    `;
+
+    el.onpointerdown = e => {
+        e.stopPropagation();
+        e.preventDefault();
+
+        // Seleciona portal e atualiza UI
+        _selectedPortal = portalId;
+        document.getElementById('portal-bar').style.display = 'flex';
+        // Atualiza aparência do botão de fixar
+        _syncFixBtn();
+
+        // Fecha tool-bar de token
+        if(selectedToken){
+            selectedToken.classList.remove('selected');
+            selectedToken = null;
+            document.getElementById('tool-bar').style.display = 'none';
+            document.getElementById('tool-bar-2').style.display = 'none';
+        }
+
+        // Se fixado, apenas seleciona — sem arrastar
+        if(p.fixed) return;
+
+        let sx = e.clientX, sy = e.clientY;
+        let moved = false;
+        const move = m => {
+            moved = true;
+            const dx = (m.clientX - sx) / state.scale;
+            const dy = (m.clientY - sy) / state.scale;
+            p.wx += dx; p.wy += dy;
+            el.style.left = p.wx + 'px';
+            el.style.top  = p.wy + 'px';
+            sx = m.clientX; sy = m.clientY;
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', () => {
+            window.removeEventListener('pointermove', move);
+        }, {once: true});
+    };
+
+    world.appendChild(el);
+    p.el = el;
+}
+
+function deletePortal(portalId){
+    const p = portals[portalId];
+    if(!p) return;
+    // Desconecta o par
+    if(p.pairId && portals[p.pairId]){
+        portals[p.pairId].pairId = null;
+        _renderPortal(p.pairId);
+    }
+    if(p.el) p.el.remove();
+    delete portals[portalId];
+    if(_pendingPortal === portalId) _pendingPortal = null;
+    if(_selectedPortal === portalId) deselectPortal();
+}
+
+function deleteSelectedPortal(){
+    if(!_selectedPortal) return;
+    deletePortal(_selectedPortal);
+}
+
+function toggleFixPortal(){
+    if(!_selectedPortal || !portals[_selectedPortal]) return;
+    const p = portals[_selectedPortal];
+    p.fixed = !p.fixed;
+    _renderPortal(p.id);
+    _selectedPortal = p.id;
+    document.getElementById('portal-bar').style.display = 'flex';
+    _syncFixBtn();
+}
+
+function _syncFixBtn(){
+    const btn = document.getElementById('portal-fix-btn');
+    if(!btn) return;
+    const p = _selectedPortal && portals[_selectedPortal];
+    if(p && p.fixed){
+        btn.textContent = '🔓';
+        btn.title = 'Desafixar portal';
+        btn.style.background = '#1a3a00';
+        btn.style.border = '1px solid #44ff88';
+        btn.style.color = '#88ffcc';
+    } else {
+        btn.textContent = '📌';
+        btn.title = 'Fixar portal no mapa';
+        btn.style.background = '';
+        btn.style.border = '';
+        btn.style.color = '';
+    }
+}
+
+function connectNearbyPortal(){
+    if(!_selectedPortal || !portals[_selectedPortal]) return;
+    const p = portals[_selectedPortal];
+    // Procura outro portal próximo (< 150px no mundo)
+    const candidates = Object.values(portals).filter(other =>
+        other.id !== _selectedPortal &&
+        other.pairId !== _selectedPortal &&
+        Math.hypot(other.wx - p.wx, other.wy - p.wy) < 150
+    );
+    if(candidates.length === 0){ alert('Nenhum portal próximo encontrado. Aproxime dois portais e tente novamente.'); return; }
+    const target = candidates[0];
+    // Desconecta pares anteriores
+    if(p.pairId && portals[p.pairId]){ portals[p.pairId].pairId = null; _renderPortal(p.pairId); }
+    if(target.pairId && portals[target.pairId]){ portals[target.pairId].pairId = null; _renderPortal(target.pairId); }
+    // Conecta e dá a mesma cor ao par
+    const sharedColor = p.color;
+    p.pairId = target.id;
+    target.pairId = p.id;
+    target.color = sharedColor;
+    _renderPortal(p.id);
+    _renderPortal(target.id);
+    _selectedPortal = p.id; // reseleciona para mostrar portal-bar
+    document.getElementById('portal-bar').style.display = 'flex';
+}
+
+function teleportThroughPortal(){
+    if(!_selectedPortal || !portals[_selectedPortal]) return;
+    const p = portals[_selectedPortal];
+    if(!p.pairId || !portals[p.pairId]){ alert('Este portal não está conectado a nenhum outro.'); return; }
+    const target = portals[p.pairId];
+
+    // Se há token selecionado, teleporta ele também
+    if(selectedToken && tokens[selectedToken.id]){
+        _doTokenPortalTeleport(selectedToken.id, target);
+    } else if(!_portalCamOnly){
+        // Sem token: move só a câmera
+        state.x = window.innerWidth/2 - target.wx * state.scale;
+        state.y = window.innerHeight/2 - target.wy * state.scale;
+        updateTransform();
+        scheduleFog();
+    }
+}
+
+function deselectPortal(){
+    _selectedPortal = null;
+    document.getElementById('portal-bar').style.display = 'none';
+}
+
+// Teleporta um token para a posição do portal destino + move câmera se necessário
+function _doTokenPortalTeleport(tokenId, targetPortal){
+    const t = tokens[tokenId];
+    if(!t) return;
+    t.x = targetPortal.wx;
+    t.y = targetPortal.wy;
+    const el = document.getElementById(tokenId);
+    if(el){ el.style.left = t.x+'px'; el.style.top = t.y+'px'; }
+    scheduleFog();
+    save();
+    // Move câmera também, a menos que esteja em modo "só ícone"
+    if(!_portalCamOnly){
+        state.x = window.innerWidth/2 - t.x * state.scale;
+        state.y = window.innerHeight/2 - t.y * state.scale;
+        updateTransform();
+    }
+}
+
+// Checa se um token foi solto dentro de um portal ativo
+function _checkTokenPortalCollision(tokenId){
+    const t = tokens[tokenId];
+    if(!t) return;
+    // Procura portal conectado que contenha a posição do token
+    for(const p of Object.values(portals)){
+        if(!p.pairId) continue; // portal sem par não teleporta
+        const radius = (p.size || 48) / 2;
+        const dist   = Math.hypot(t.x - p.wx, t.y - p.wy);
+        if(dist <= radius){
+            // Token está dentro do portal → teleporta para o par
+            const target = portals[p.pairId];
+            if(target) _doTokenPortalTeleport(tokenId, target);
+            break;
+        }
+    }
+}
+
+// Injeta animação de pulso para portais sem par
+(function injectPortalStyle(){
+    const s = document.createElement('style');
+    s.textContent = `@keyframes portalPulse {
+        0%,100% { box-shadow: 0 0 12px rgba(200,100,255,0.6), inset 0 0 8px rgba(200,100,255,0.2); }
+        50%      { box-shadow: 0 0 24px rgba(200,100,255,0.9), inset 0 0 16px rgba(200,100,255,0.4); }
+    }`;
+    document.head.appendChild(s);
+})();
+
+// =====================================================================
+// INICIALIZAÇÃO
+// =====================================================================
+window.onload = load;
+</script>
+</body>
+</html>
